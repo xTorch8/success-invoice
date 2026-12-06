@@ -1,0 +1,8 @@
+<Solution>
+  <Project Path="success-invoice/SuccessInvoice.csproj" />
+  <Project Path="success-invoice-client/SuccessInvoice.Client.esproj">
+    <Build />
+    <Deploy />
+  </Project>
+  <Project Path="success-invoice-tests/SuccessInvoice.Tests.csproj" />
+</Solution>
