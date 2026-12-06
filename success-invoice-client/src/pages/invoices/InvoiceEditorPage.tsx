@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { ArrowLeft, Plus, RefreshCw, Save, Trash2 } from "lucide-react";
+import { ArrowLeft, Plus, Save, Trash2 } from "lucide-react";
 import { currenciesApi, customersApi, invoicesApi, productsApi, templatesApi } from "../../api/endpoints";
 import { ApiClientError } from "../../api/client";
 import { useAuth } from "../../contexts/AuthContext";
@@ -25,7 +25,6 @@ export const InvoiceEditorPage: React.FC = () => {
 	const [products, setProducts] = useState<Product[]>([]);
 	const [currencies, setCurrencies] = useState<CurrencyInfo[]>(DEFAULT_CURRENCIES);
 	const [rateSnapshot, setRateSnapshot] = useState<ExchangeRateSnapshot | null>(null);
-	const [refreshingRates, setRefreshingRates] = useState(false);
 	const [loadingDeps, setLoadingDeps] = useState(true);
 
 	const [templateId, setTemplateId] = useState("");
@@ -609,6 +608,9 @@ export const InvoiceEditorPage: React.FC = () => {
 								notes,
 								terms,
 								customFields,
+								customFieldLabels: Object.fromEntries(
+									(rules?.customFields || []).filter((cf) => cf.key.trim().length > 0).map((cf) => [cf.key.trim(), cf.label || cf.key]),
+								),
 								items: items.map((i) => {
 									const gross = i.quantity * i.unitPrice;
 									const itemDiscPct = rules?.financials.allowItemDiscount !== false ? Math.min(100, Math.max(0, i.discountAmount)) : 0;

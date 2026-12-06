@@ -32,6 +32,7 @@ export interface InvoicePreviewData {
 	notes?: string;
 	terms?: string;
 	customFields?: Record<string, string>;
+	customFieldLabels?: Record<string, string>;
 	items?: Array<{
 		code: string;
 		name: string;
@@ -156,6 +157,7 @@ export const FreeformCanvas: React.FC<FreeformCanvasProps> = ({
 		notes: previewData?.notes ?? "Thank you for your business!",
 		terms: previewData?.terms ?? "Payment due within 14 days.",
 		customFields: previewData?.customFields || {},
+		customFieldLabels: previewData?.customFieldLabels || {},
 		items: previewData?.items || [
 			{
 				code: "PRD-01",
@@ -344,35 +346,57 @@ export const FreeformCanvas: React.FC<FreeformCanvasProps> = ({
 		onDropPaletteItem(paletteId, xMm, yMm);
 	};
 
-	const resolveTokens = (raw: string) => {
-		let out = raw
-			.replace(/\{\{invoice\.number\}\}/g, data.invoiceNumber)
-			.replace(/\{\{invoice\.issueDate\}\}/g, data.issueDate)
-			.replace(/\{\{invoice\.dueDate\}\}/g, data.dueDate)
-			.replace(/\{\{invoice\.status\}\}/g, data.status)
-			.replace(/\{\{invoice\.subtotal\}\}/g, formatCurrencyCode(data.subtotal, data.currency))
-			.replace(/\{\{invoice\.discount\}\}/g, formatCurrencyCode(data.discount, data.currency))
-			.replace(/\{\{invoice\.tax\}\}/g, formatCurrencyCode(data.tax, data.currency))
-			.replace(/\{\{invoice\.total\}\}/g, formatCurrencyCode(data.total, data.currency))
-			.replace(/\{\{company\.name\}\}/g, data.companyName)
-			.replace(/\{\{company\.address\}\}/g, data.companyAddress)
-			.replace(/\{\{company\.phone\}\}/g, data.companyPhone)
-			.replace(/\{\{company\.email\}\}/g, data.companyEmail)
-			.replace(/\{\{company\.taxId\}\}/g, data.companyTaxId)
-			.replace(/\{\{customer\.fullName\}\}/g, data.customerName)
-			.replace(/\{\{customer\.customerCode\}\}/g, data.customerCode)
-			.replace(/\{\{customer\.email\}\}/g, data.customerEmail)
-			.replace(/\{\{customer\.phoneNumber\}\}/g, data.customerPhone)
-			.replace(/\{\{customer\.address\}\}/g, data.customerAddress)
-			.replace(/\{\{customer\.taxId\}\}/g, data.customerTaxId);
+	const resolveTokens = (raw: string, resolveCustomValues = true): string => {
+		if (!raw) return "";
+		const map = new Map<string, string>([
+			["invoice.number", data.invoiceNumber],
+			["invoice.issuedate", data.issueDate],
+			["invoice.date", data.issueDate],
+			["invoice.duedate", data.dueDate],
+			["invoice.status", data.status],
+			["invoice.subtotal", formatCurrencyCode(data.subtotal, data.currency)],
+			["invoice.discount", formatCurrencyCode(data.discount, data.currency)],
+			["invoice.tax", formatCurrencyCode(data.tax, data.currency)],
+			["invoice.total", formatCurrencyCode(data.total, data.currency)],
+			["company.name", data.companyName],
+			["company.address", data.companyAddress],
+			["company.phone", data.companyPhone],
+			["company.email", data.companyEmail],
+			["company.taxid", data.companyTaxId],
+			["user.name", data.companyName],
+			["user.fullname", data.companyName],
+			["user.address", data.companyAddress],
+			["user.phone", data.companyPhone],
+			["user.email", data.companyEmail],
+			["customer.fullname", data.customerName],
+			["customer.name", data.customerName],
+			["customer.customercode", data.customerCode],
+			["customer.code", data.customerCode],
+			["customer.email", data.customerEmail],
+			["customer.phonenumber", data.customerPhone],
+			["customer.phone", data.customerPhone],
+			["customer.address", data.customerAddress],
+			["customer.taxid", data.customerTaxId],
+		]);
 
 		for (const [k, v] of Object.entries(data.customerOtherInfo)) {
-			out = out.replaceAll(`{{customer.other.${k}}}`, v);
+			map.set(`customer.other.${k.trim().toLowerCase()}`, v);
 		}
-		for (const [k, v] of Object.entries(data.customFields)) {
-			out = out.replaceAll(`{{custom.${k}}}`, v);
+		if (resolveCustomValues) {
+			for (const [k, v] of Object.entries(data.customFields)) {
+				const resolvedVal = resolveTokens(v, false);
+				map.set(`custom.${k.trim().toLowerCase()}`, resolvedVal);
+				const lbl = data.customFieldLabels[k];
+				if (lbl && lbl.trim()) {
+					map.set(`custom.${lbl.trim().toLowerCase()}`, resolvedVal);
+				}
+			}
 		}
-		return out;
+
+		return raw.replace(/\{\{\s*([^{}]+?)\s*\}\}/g, (match, tokenName: string) => {
+			const key = tokenName.trim().toLowerCase();
+			return map.has(key) ? map.get(key)! : match;
+		});
 	};
 
 	const getEditablePropKey = (type: CanvasElement["type"]): string | null => {
@@ -870,7 +894,7 @@ export const FreeformCanvas: React.FC<FreeformCanvasProps> = ({
 				);
 
 			case "custom_fields": {
-				const entries = Object.entries(data.customFields);
+				const entries = Object.entries(data.customFields).filter(([, v]) => Boolean(v && v.trim()));
 				return (
 					<div
 						className="h-full w-full rounded"
@@ -882,7 +906,7 @@ export const FreeformCanvas: React.FC<FreeformCanvasProps> = ({
 						{entries.length > 0 ? (
 							entries.map(([k, v]) => (
 								<p key={k} className="truncate">
-									<strong>{k}:</strong> {v}
+									<strong>{data.customFieldLabels[k] || k}:</strong> {resolveTokens(v, false)}
 								</p>
 							))
 						) : (
@@ -1120,160 +1144,184 @@ export const FreeformCanvas: React.FC<FreeformCanvasProps> = ({
 					</div>
 				)}
 
-				{layout.elements
-					.filter((e) => e.visible)
-					.sort((a, b) => a.zIndex - b.zIndex)
-					.map((el) => {
-						const isSelected = !readOnly && activeSelection.includes(el.id);
-						const isPrimary = !readOnly && selectedId === el.id;
-						const rotation = el.rotationDeg ?? 0;
+				{(() => {
+					const visibleEls = layout.elements.filter((e) => e.visible).sort((a, b) => a.zIndex - b.zIndex);
+					const filledCustomEntries = Object.entries(data.customFields).filter(([, v]) => Boolean(v && v.trim()));
+					const hasCustomPlacement = visibleEls.some((e) => e.type === "custom_fields" || /\{\{\s*custom\./i.test(JSON.stringify(e.props || {})));
+					if (readOnly && filledCustomEntries.length > 0 && !hasCustomPlacement && visibleEls.length > 0) {
+						const marginX = widthMm <= 110 ? 5 : 12;
+						const maxBottom = Math.max(...visibleEls.map((e) => e.yMm + e.heightMm));
+						const boxHeight = Math.max(16, 8 + filledCustomEntries.length * 5);
+						const yPos = Math.min(maxBottom + 4, Math.max(marginX, heightMm - boxHeight - 6));
+						const maxZ = Math.max(...visibleEls.map((e) => e.zIndex));
+						visibleEls.push({
+							id: "__auto_custom_fields",
+							type: "custom_fields",
+							label: "Additional Details",
+							xMm: marginX,
+							yMm: yPos,
+							widthMm: Math.max(20, widthMm - marginX * 2),
+							heightMm: boxHeight,
+							zIndex: maxZ + 1,
+							visible: true,
+							locked: true,
+							flowMode: "auto_grow",
+							style: {},
+							props: {},
+						});
+					}
+					return visibleEls;
+				})().map((el) => {
+					const isSelected = !readOnly && activeSelection.includes(el.id);
+					const isPrimary = !readOnly && selectedId === el.id;
+					const rotation = el.rotationDeg ?? 0;
 
-						return (
-							<div
-								key={el.id}
-								data-testid={`canvas-el-${el.id}`}
-								onPointerDown={(e) => handlePointerDown(e, el, "move")}
-								onClick={(e) => {
-									e.stopPropagation();
-									if (!readOnly) onSelect(el.id, e.shiftKey);
-								}}
-								onDoubleClick={(e) => {
-									e.stopPropagation();
-									if (!readOnly && !el.locked && getEditablePropKey(el.type)) {
-										setEditingTextId(el.id);
-									}
-								}}
-								onContextMenu={(e) => {
-									if (readOnly) return;
-									e.preventDefault();
-									e.stopPropagation();
-									onSelect(el.id);
-									const rect = paperRef.current?.getBoundingClientRect();
-									if (rect) setContextMenu({ x: e.clientX - rect.left, y: e.clientY - rect.top, elementId: el.id });
-								}}
-								style={{
-									position: "absolute",
-									left: `${el.xMm * pxPerMm}px`,
-									top: `${el.yMm * pxPerMm}px`,
-									width: `${el.widthMm * pxPerMm}px`,
-									height: `${el.heightMm * pxPerMm}px`,
-									transform: rotation ? `rotate(${rotation}deg)` : undefined,
-									transformOrigin: "center center",
-									zIndex: el.zIndex,
-								}}
-								className={`group ${
-									readOnly
-										? ""
-										: isSelected
-											? el.locked
-												? "ring-2 ring-amber-500 cursor-not-allowed"
-												: "ring-2 ring-[#2563EB] cursor-move"
-											: "hover:ring-1 hover:ring-[#60A5FA] cursor-move"
-								}`}
-							>
-								{isPrimary && editingTextId !== el.id && (
-									<div
-										onPointerDown={(e) => e.stopPropagation()}
-										className="absolute -top-9 left-0 flex items-center gap-1 bg-[#172554] text-white px-1.5 py-1 rounded-lg shadow-lg whitespace-nowrap z-50 text-[10px]"
+					return (
+						<div
+							key={el.id}
+							data-testid={`canvas-el-${el.id}`}
+							onPointerDown={(e) => handlePointerDown(e, el, "move")}
+							onClick={(e) => {
+								e.stopPropagation();
+								if (!readOnly) onSelect(el.id, e.shiftKey);
+							}}
+							onDoubleClick={(e) => {
+								e.stopPropagation();
+								if (!readOnly && !el.locked && getEditablePropKey(el.type)) {
+									setEditingTextId(el.id);
+								}
+							}}
+							onContextMenu={(e) => {
+								if (readOnly) return;
+								e.preventDefault();
+								e.stopPropagation();
+								onSelect(el.id);
+								const rect = paperRef.current?.getBoundingClientRect();
+								if (rect) setContextMenu({ x: e.clientX - rect.left, y: e.clientY - rect.top, elementId: el.id });
+							}}
+							style={{
+								position: "absolute",
+								left: `${el.xMm * pxPerMm}px`,
+								top: `${el.yMm * pxPerMm}px`,
+								width: `${el.widthMm * pxPerMm}px`,
+								height: `${el.heightMm * pxPerMm}px`,
+								transform: rotation ? `rotate(${rotation}deg)` : undefined,
+								transformOrigin: "center center",
+								zIndex: el.zIndex,
+							}}
+							className={`group ${
+								readOnly
+									? ""
+									: isSelected
+										? el.locked
+											? "ring-2 ring-amber-500 cursor-not-allowed"
+											: "ring-2 ring-[#2563EB] cursor-move"
+										: "hover:ring-1 hover:ring-[#60A5FA] cursor-move"
+							}`}
+						>
+							{isPrimary && editingTextId !== el.id && (
+								<div
+									onPointerDown={(e) => e.stopPropagation()}
+									className="absolute -top-9 left-0 flex items-center gap-1 bg-[#172554] text-white px-1.5 py-1 rounded-lg shadow-lg whitespace-nowrap z-50 text-[10px]"
+								>
+									<span className="font-semibold px-1 text-[#93C5FD]">
+										{Math.round(el.xMm)},{Math.round(el.yMm)} • {Math.round(el.widthMm)}×{Math.round(el.heightMm)}mm
+									</span>
+									<button
+										type="button"
+										title="Bring Forward"
+										onClick={() => onUpdateElement(el.id, { zIndex: el.zIndex + 1 }, true)}
+										className="p-0.5 hover:bg-white/15 rounded cursor-pointer"
 									>
-										<span className="font-semibold px-1 text-[#93C5FD]">
-											{Math.round(el.xMm)},{Math.round(el.yMm)} • {Math.round(el.widthMm)}×{Math.round(el.heightMm)}mm
-										</span>
+										<ArrowUpToLine className="h-3 w-3" />
+									</button>
+									<button
+										type="button"
+										title="Send Backward"
+										onClick={() => onUpdateElement(el.id, { zIndex: Math.max(1, el.zIndex - 1) }, true)}
+										className="p-0.5 hover:bg-white/15 rounded cursor-pointer"
+									>
+										<ArrowDownToLine className="h-3 w-3" />
+									</button>
+									{onDuplicateElement && (
 										<button
 											type="button"
-											title="Bring Forward"
-											onClick={() => onUpdateElement(el.id, { zIndex: el.zIndex + 1 }, true)}
+											title="Duplicate (Ctrl+D)"
+											onClick={() => onDuplicateElement(el)}
 											className="p-0.5 hover:bg-white/15 rounded cursor-pointer"
 										>
-											<ArrowUpToLine className="h-3 w-3" />
+											<Copy className="h-3 w-3" />
 										</button>
+									)}
+									<button
+										type="button"
+										title={el.locked ? "Unlock" : "Lock"}
+										onClick={() => onUpdateElement(el.id, { locked: !el.locked }, true)}
+										className="p-0.5 hover:bg-white/15 rounded cursor-pointer"
+									>
+										{el.locked ? <Lock className="h-3 w-3 text-amber-300" /> : <Unlock className="h-3 w-3" />}
+									</button>
+									{onDeleteElement && (
 										<button
 											type="button"
-											title="Send Backward"
-											onClick={() => onUpdateElement(el.id, { zIndex: Math.max(1, el.zIndex - 1) }, true)}
-											className="p-0.5 hover:bg-white/15 rounded cursor-pointer"
+											title="Delete (Backspace / Delete)"
+											onClick={() => onDeleteElement(el.id)}
+											className="p-0.5 hover:bg-rose-500/80 rounded cursor-pointer text-rose-300 hover:text-white"
 										>
-											<ArrowDownToLine className="h-3 w-3" />
+											<Trash2 className="h-3 w-3" />
 										</button>
-										{onDuplicateElement && (
-											<button
-												type="button"
-												title="Duplicate (Ctrl+D)"
-												onClick={() => onDuplicateElement(el)}
-												className="p-0.5 hover:bg-white/15 rounded cursor-pointer"
-											>
-												<Copy className="h-3 w-3" />
-											</button>
-										)}
-										<button
-											type="button"
-											title={el.locked ? "Unlock" : "Lock"}
-											onClick={() => onUpdateElement(el.id, { locked: !el.locked }, true)}
-											className="p-0.5 hover:bg-white/15 rounded cursor-pointer"
-										>
-											{el.locked ? <Lock className="h-3 w-3 text-amber-300" /> : <Unlock className="h-3 w-3" />}
-										</button>
-										{onDeleteElement && (
-											<button
-												type="button"
-												title="Delete (Backspace / Delete)"
-												onClick={() => onDeleteElement(el.id)}
-												className="p-0.5 hover:bg-rose-500/80 rounded cursor-pointer text-rose-300 hover:text-white"
-											>
-												<Trash2 className="h-3 w-3" />
-											</button>
-										)}
+									)}
+								</div>
+							)}
+
+							<div className="h-full w-full overflow-hidden">{renderInnerElement(el)}</div>
+
+							{isPrimary && !el.locked && editingTextId !== el.id && (
+								<>
+									<div
+										title="Drag to rotate (Shift for 15° steps)"
+										onPointerDown={(e) => handlePointerDown(e, el, "rotate")}
+										className="absolute -bottom-7 left-1/2 -translate-x-1/2 h-5 w-5 rounded-full bg-white border border-[#2563EB] text-[#2563EB] flex items-center justify-center shadow cursor-grab hover:bg-[#DBEAFE]"
+									>
+										<RotateCw className="h-2.5 w-2.5" />
 									</div>
-								)}
-
-								<div className="h-full w-full overflow-hidden">{renderInnerElement(el)}</div>
-
-								{isPrimary && !el.locked && editingTextId !== el.id && (
-									<>
-										<div
-											title="Drag to rotate (Shift for 15° steps)"
-											onPointerDown={(e) => handlePointerDown(e, el, "rotate")}
-											className="absolute -bottom-7 left-1/2 -translate-x-1/2 h-5 w-5 rounded-full bg-white border border-[#2563EB] text-[#2563EB] flex items-center justify-center shadow cursor-grab hover:bg-[#DBEAFE]"
-										>
-											<RotateCw className="h-2.5 w-2.5" />
-										</div>
-										<div
-											onPointerDown={(e) => handlePointerDown(e, el, "resize-nw")}
-											className="absolute -left-1.5 -top-1.5 h-3 w-3 rounded-full bg-white border-2 border-[#2563EB] cursor-nwse-resize shadow"
-										/>
-										<div
-											onPointerDown={(e) => handlePointerDown(e, el, "resize-ne")}
-											className="absolute -right-1.5 -top-1.5 h-3 w-3 rounded-full bg-white border-2 border-[#2563EB] cursor-nesw-resize shadow"
-										/>
-										<div
-											onPointerDown={(e) => handlePointerDown(e, el, "resize-sw")}
-											className="absolute -left-1.5 -bottom-1.5 h-3 w-3 rounded-full bg-white border-2 border-[#2563EB] cursor-nesw-resize shadow"
-										/>
-										<div
-											onPointerDown={(e) => handlePointerDown(e, el, "resize-se")}
-											className="absolute -right-1.5 -bottom-1.5 h-3 w-3 rounded-full bg-white border-2 border-[#2563EB] cursor-nwse-resize shadow"
-										/>
-										<div
-											onPointerDown={(e) => handlePointerDown(e, el, "resize-n")}
-											className="absolute left-1/2 -top-1 -translate-x-1/2 w-4 h-2 rounded-full bg-white border border-[#2563EB] cursor-ns-resize shadow"
-										/>
-										<div
-											onPointerDown={(e) => handlePointerDown(e, el, "resize-s")}
-											className="absolute left-1/2 -bottom-1 -translate-x-1/2 w-4 h-2 rounded-full bg-white border border-[#2563EB] cursor-ns-resize shadow"
-										/>
-										<div
-											onPointerDown={(e) => handlePointerDown(e, el, "resize-w")}
-											className="absolute -left-1 top-1/2 -translate-y-1/2 h-4 w-2 rounded-full bg-white border border-[#2563EB] cursor-ew-resize shadow"
-										/>
-										<div
-											onPointerDown={(e) => handlePointerDown(e, el, "resize-e")}
-											className="absolute -right-1 top-1/2 -translate-y-1/2 h-4 w-2 rounded-full bg-white border border-[#2563EB] cursor-ew-resize shadow"
-										/>
-									</>
-								)}
-							</div>
-						);
-					})}
+									<div
+										onPointerDown={(e) => handlePointerDown(e, el, "resize-nw")}
+										className="absolute -left-1.5 -top-1.5 h-3 w-3 rounded-full bg-white border-2 border-[#2563EB] cursor-nwse-resize shadow"
+									/>
+									<div
+										onPointerDown={(e) => handlePointerDown(e, el, "resize-ne")}
+										className="absolute -right-1.5 -top-1.5 h-3 w-3 rounded-full bg-white border-2 border-[#2563EB] cursor-nesw-resize shadow"
+									/>
+									<div
+										onPointerDown={(e) => handlePointerDown(e, el, "resize-sw")}
+										className="absolute -left-1.5 -bottom-1.5 h-3 w-3 rounded-full bg-white border-2 border-[#2563EB] cursor-nesw-resize shadow"
+									/>
+									<div
+										onPointerDown={(e) => handlePointerDown(e, el, "resize-se")}
+										className="absolute -right-1.5 -bottom-1.5 h-3 w-3 rounded-full bg-white border-2 border-[#2563EB] cursor-nwse-resize shadow"
+									/>
+									<div
+										onPointerDown={(e) => handlePointerDown(e, el, "resize-n")}
+										className="absolute left-1/2 -top-1 -translate-x-1/2 w-4 h-2 rounded-full bg-white border border-[#2563EB] cursor-ns-resize shadow"
+									/>
+									<div
+										onPointerDown={(e) => handlePointerDown(e, el, "resize-s")}
+										className="absolute left-1/2 -bottom-1 -translate-x-1/2 w-4 h-2 rounded-full bg-white border border-[#2563EB] cursor-ns-resize shadow"
+									/>
+									<div
+										onPointerDown={(e) => handlePointerDown(e, el, "resize-w")}
+										className="absolute -left-1 top-1/2 -translate-y-1/2 h-4 w-2 rounded-full bg-white border border-[#2563EB] cursor-ew-resize shadow"
+									/>
+									<div
+										onPointerDown={(e) => handlePointerDown(e, el, "resize-e")}
+										className="absolute -right-1 top-1/2 -translate-y-1/2 h-4 w-2 rounded-full bg-white border border-[#2563EB] cursor-ew-resize shadow"
+									/>
+								</>
+							)}
+						</div>
+					);
+				})}
 
 				{contextMenu && contextEl && !readOnly && (
 					<div

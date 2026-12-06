@@ -5,7 +5,7 @@ import { DollarSign, Clock, AlertCircle, TrendingUp, Users, Package, LayoutTempl
 import { currenciesApi, dashboardApi } from "../../api/endpoints";
 import type { CurrencyInfo, DashboardSummary, MonthlyRevenuePoint, TopEntities } from "../../types/api";
 import { Badge, Button, Card } from "../../components/ui/Primitives";
-import { DEFAULT_CURRENCIES, formatCurrency, formatCurrencyCode } from "../../utils/currency";
+import { DEFAULT_CURRENCIES, formatCurrency } from "../../utils/currency";
 
 export const DashboardPage: React.FC = () => {
 	const [summary, setSummary] = useState<DashboardSummary | null>(null);
@@ -187,7 +187,7 @@ export const DashboardPage: React.FC = () => {
 							<LayoutTemplate className="h-5 w-5" />
 						</div>
 						<div>
-							<p className="text-xs text-slate-500 font-medium">Template Quota (v1.0.0)</p>
+							<p className="text-xs text-slate-500 font-medium">Template Quota</p>
 							<p className="text-lg font-extrabold text-[#172554]">
 								{summary?.templatesUsed ?? 0} / {summary?.maxTemplates ?? 2}
 							</p>

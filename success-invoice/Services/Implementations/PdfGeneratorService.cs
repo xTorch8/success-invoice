@@ -47,6 +47,7 @@ public sealed class PdfGeneratorService : IPdfGeneratorService
         var templateSnapshot = ParseJson(invoice.TemplateSnapshotJson);
         var customerSnapshot = ParseJson(invoice.CustomerSnapshotJson);
         var customFields = ParseDict(invoice.CustomFieldsJson);
+        var customFieldLabels = ParseCustomFieldLabels(templateSnapshot);
 
         var widthMm = (float)GetDecimal(templateSnapshot, "pageWidthMm", 210m);
         var heightMm = (float)GetDecimal(templateSnapshot, "pageHeightMm", 297m);
@@ -66,6 +67,27 @@ public sealed class PdfGeneratorService : IPdfGeneratorService
         var baseFontPt = (float)GetDecimal(theme, "baseFontSizePt", isCompact ? 7.5m : 9.5m);
 
         var elements = ParseElements(layout);
+
+        // If the invoice has custom field values but the template canvas doesn't place a custom_fields box
+        // or reference {{custom.*}} tokens anywhere, append an automatic custom_fields block so values are never lost.
+        if (elements.Count > 0 && customFields.Count > 0 && !LayoutReferencesCustomFields(elements))
+        {
+            var marginX = isCompact ? 5m : 12m;
+            var maxBottom = elements.Max(e => e.YMm + e.HeightMm);
+            var boxHeight = Math.Max(16m, 8m + (customFields.Count * 5m));
+            var yPos = Math.Min(maxBottom + 4m, Math.Max(marginX, (decimal)heightMm - boxHeight - 6m));
+            var maxZ = elements.Max(e => e.ZIndex);
+            elements.Add(new LayoutElement(
+                "custom_fields",
+                marginX,
+                yPos,
+                Math.Max(20m, (decimal)widthMm - (marginX * 2m)),
+                boxHeight,
+                0f,
+                maxZ + 1,
+                default,
+                default));
+        }
 
         var doc = Document.Create(container =>
         {
@@ -88,7 +110,7 @@ public sealed class PdfGeneratorService : IPdfGeneratorService
                     page.Content().Column(col =>
                     {
                         col.Spacing(isCompact ? 5 : 10);
-                        RenderDefaultFallback(col, invoice, owner, customerSnapshot, customFields, logoBytes, primaryColor, accentColor, surfaceColor, isCompact);
+                        RenderDefaultFallback(col, invoice, owner, customerSnapshot, customFields, customFieldLabels, logoBytes, primaryColor, accentColor, surfaceColor, isCompact);
                     });
                     return;
                 }
@@ -119,7 +141,7 @@ public sealed class PdfGeneratorService : IPdfGeneratorService
                             {
                                 var target = Math.Abs(el.RotationDeg) > 0.1f ? box.Rotate(el.RotationDeg) : box;
                                 RenderPositionedElement(
-                                    target, el, w, h, invoice, owner, customerSnapshot, customFields, logoBytes, embeddedImages, primaryColor, accentColor, surfaceColor, isCompact);
+                                    target, el, w, h, invoice, owner, customerSnapshot, customFields, customFieldLabels, logoBytes, embeddedImages, primaryColor, accentColor, surfaceColor, isCompact);
                             });
                     }
                 });
@@ -138,6 +160,7 @@ public sealed class PdfGeneratorService : IPdfGeneratorService
         ApplicationUser owner,
         JsonElement customer,
         Dictionary<string, string> customFields,
+        Dictionary<string, string> customFieldLabels,
         byte[]? logoBytes,
         IReadOnlyDictionary<string, byte[]>? embeddedImages,
         string primaryColor,
@@ -163,7 +186,7 @@ public sealed class PdfGeneratorService : IPdfGeneratorService
             }
             else
             {
-                var resolved = ResolveTokens(shapeText, invoice, owner, customer, customFields);
+                var resolved = ResolveTokens(shapeText, invoice, owner, customer, customFields, customFieldLabels);
                 box.Layers(shapeLayers =>
                 {
                     shapeLayers.PrimaryLayer().Svg(svg).FitArea();
@@ -305,7 +328,13 @@ public sealed class PdfGeneratorService : IPdfGeneratorService
                     c.Spacing(1.5f);
                     c.Item().Text("Additional Details").Bold().FontSize(8.5f).FontColor(fontColor ?? primaryColor);
                     foreach (var kv in customFields)
-                        c.Item().Text($"{kv.Key}: {kv.Value}").FontSize(8f);
+                    {
+                        var fieldLabel = customFieldLabels.TryGetValue(kv.Key, out var lbl) && !string.IsNullOrWhiteSpace(lbl)
+                            ? lbl
+                            : kv.Key;
+                        var resolvedValue = ResolveTokens(kv.Value, invoice, owner, customer, customFields, customFieldLabels, resolveCustomValues: false);
+                        c.Item().Text($"{fieldLabel}: {resolvedValue}").FontSize(8f);
+                    }
                 });
                 break;
 
@@ -317,7 +346,7 @@ public sealed class PdfGeneratorService : IPdfGeneratorService
                 {
                     c.Spacing(1.5f);
                     c.Item().Text("Payment Information").Bold().FontSize(8.5f).FontColor(fontColor ?? primaryColor);
-                    c.Item().Text(ResolveTokens(instructions, invoice, owner, customer, customFields)).FontSize(8f);
+                    c.Item().Text(ResolveTokens(instructions, invoice, owner, customer, customFields, customFieldLabels)).FontSize(8f);
                 });
                 break;
 
@@ -349,13 +378,13 @@ public sealed class PdfGeneratorService : IPdfGeneratorService
 
             case "custom_text":
                 var rawText = GetString(el.Props, "text", string.Empty);
-                ApplyHorizontalAlign(styled, textAlign).Text(ResolveTokens(rawText, invoice, owner, customer, customFields));
+                ApplyHorizontalAlign(styled, textAlign).Text(ResolveTokens(rawText, invoice, owner, customer, customFields, customFieldLabels));
                 break;
 
             case "dynamic_field":
                 var token = GetString(el.Props, "token", string.Empty);
                 var label = GetString(el.Props, "label", string.Empty);
-                var resolvedToken = ResolveTokens(token, invoice, owner, customer, customFields);
+                var resolvedToken = ResolveTokens(token, invoice, owner, customer, customFields, customFieldLabels);
                 styled.Column(c =>
                 {
                     if (!string.IsNullOrWhiteSpace(label))
@@ -693,6 +722,7 @@ public sealed class PdfGeneratorService : IPdfGeneratorService
         ApplicationUser owner,
         JsonElement customer,
         Dictionary<string, string> customFields,
+        Dictionary<string, string> customFieldLabels,
         byte[]? logoBytes,
         string primaryColor,
         string accentColor,
@@ -732,7 +762,14 @@ public sealed class PdfGeneratorService : IPdfGeneratorService
             col.Item().Background(surfaceColor).Padding(6).Column(c =>
             {
                 c.Item().Text("Additional Details").Bold().FontSize(8.5f).FontColor(primaryColor);
-                foreach (var kv in customFields) c.Item().Text($"{kv.Key}: {kv.Value}").FontSize(8);
+                foreach (var kv in customFields)
+                {
+                    var fieldLabel = customFieldLabels.TryGetValue(kv.Key, out var lbl) && !string.IsNullOrWhiteSpace(lbl)
+                        ? lbl
+                        : kv.Key;
+                    var resolvedValue = ResolveTokens(kv.Value, invoice, owner, customer, customFields, customFieldLabels, resolveCustomValues: false);
+                    c.Item().Text($"{fieldLabel}: {resolvedValue}").FontSize(8);
+                }
             });
         }
     }
@@ -749,7 +786,9 @@ public sealed class PdfGeneratorService : IPdfGeneratorService
         Invoice invoice,
         ApplicationUser owner,
         JsonElement customer,
-        Dictionary<string, string> customFields)
+        Dictionary<string, string> customFields,
+        Dictionary<string, string>? customFieldLabels = null,
+        bool resolveCustomValues = true)
     {
         if (string.IsNullOrEmpty(text)) return string.Empty;
 
@@ -759,6 +798,10 @@ public sealed class PdfGeneratorService : IPdfGeneratorService
         var customerPhone = GetString(customer, "phoneNumber", "");
         var customerAddress = GetString(customer, "address", "");
         var customerTaxId = GetString(customer, "taxId", "");
+
+        var ownerAddress = owner.CompanyAddress ?? string.Empty;
+        var ownerPhone = owner.CompanyPhone ?? string.Empty;
+        var ownerEmail = owner.CompanyEmail ?? owner.Email ?? string.Empty;
 
         var replacements = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
         {
@@ -772,10 +815,15 @@ public sealed class PdfGeneratorService : IPdfGeneratorService
             ["invoice.tax"] = CurrencyCatalog.FormatAmount(invoice.TaxAmount, invoice.Currency),
             ["invoice.total"] = CurrencyCatalog.FormatAmount(invoice.TotalAmount, invoice.Currency),
             ["company.name"] = owner.CompanyName ?? owner.FullName,
-            ["company.address"] = owner.CompanyAddress ?? string.Empty,
-            ["company.phone"] = owner.CompanyPhone ?? string.Empty,
-            ["company.email"] = owner.CompanyEmail ?? owner.Email ?? string.Empty,
+            ["company.address"] = ownerAddress,
+            ["company.phone"] = ownerPhone,
+            ["company.email"] = ownerEmail,
             ["company.taxId"] = owner.CompanyTaxId ?? string.Empty,
+            ["user.name"] = owner.FullName,
+            ["user.fullName"] = owner.FullName,
+            ["user.address"] = ownerAddress,
+            ["user.phone"] = ownerPhone,
+            ["user.email"] = ownerEmail,
             ["customer.fullName"] = customerFullName,
             ["customer.name"] = customerFullName,
             ["customer.customerCode"] = customerCode,
@@ -794,13 +842,65 @@ public sealed class PdfGeneratorService : IPdfGeneratorService
                 replacements[$"customer.other.{prop.Name}"] = prop.Value.GetString() ?? string.Empty;
         }
 
-        foreach (var kv in customFields)
-            replacements[$"custom.{kv.Key}"] = kv.Value;
+        if (resolveCustomValues)
+        {
+            foreach (var kv in customFields)
+            {
+                var resolvedVal = ResolveTokens(kv.Value, invoice, owner, customer, customFields, customFieldLabels, resolveCustomValues: false);
+                replacements[$"custom.{kv.Key}"] = resolvedVal;
+                if (customFieldLabels is not null &&
+                    customFieldLabels.TryGetValue(kv.Key, out var lbl) &&
+                    !string.IsNullOrWhiteSpace(lbl))
+                {
+                    replacements[$"custom.{lbl.Trim()}"] = resolvedVal;
+                }
+            }
+        }
 
         return System.Text.RegularExpressions.Regex.Replace(
             text,
             @"\{\{\s*([^{}]+?)\s*\}\}",
             m => replacements.TryGetValue(m.Groups[1].Value.Trim(), out var val) ? val : m.Value);
+    }
+
+    private static Dictionary<string, string> ParseCustomFieldLabels(JsonElement templateSnapshot)
+    {
+        var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var rules = TryGetObj(templateSnapshot, "rules");
+        if (rules.ValueKind != JsonValueKind.Object) return map;
+        var cfArr = TryGetObj(rules, "customFields");
+        if (cfArr.ValueKind != JsonValueKind.Array) return map;
+
+        foreach (var item in cfArr.EnumerateArray())
+        {
+            var key = GetString(item, "key", string.Empty);
+            var label = GetString(item, "label", string.Empty);
+            if (!string.IsNullOrWhiteSpace(key) && !string.IsNullOrWhiteSpace(label))
+            {
+                map[key.Trim()] = label.Trim();
+            }
+        }
+        return map;
+    }
+
+    private static bool LayoutReferencesCustomFields(List<LayoutElement> elements)
+    {
+        foreach (var el in elements)
+        {
+            if (string.Equals(el.Type, "custom_fields", StringComparison.OrdinalIgnoreCase))
+                return true;
+
+            if (el.Props.ValueKind == JsonValueKind.Object)
+            {
+                var raw = el.Props.GetRawText();
+                if (raw.Contains("{{custom.", StringComparison.OrdinalIgnoreCase) ||
+                    raw.Contains("{{ custom.", StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     private static string BuildCanvasBackgroundSvg(

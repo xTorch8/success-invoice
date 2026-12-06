@@ -416,6 +416,37 @@ export const TemplateBuilderPage: React.FC = () => {
 			options: [],
 		};
 		setRules((prev) => ({ ...prev, customFields: [...prev.customFields, next] }));
+
+		// Automatically add a Custom Fields box to the canvas if none exists yet so users see it immediately
+		const hasCustomFieldsBox = layout.elements.some((e) => e.type === "custom_fields");
+		if (!hasCustomFieldsBox) {
+			const marginX = dims.widthMm <= 110 ? 5 : 12;
+			const maxBottom = layout.elements.length > 0 ? Math.max(...layout.elements.map((e) => e.yMm + e.heightMm)) : 20;
+			const maxZ = layout.elements.length > 0 ? Math.max(...layout.elements.map((e) => e.zIndex)) : 0;
+			const boxH = 22;
+			const yMm = Math.min(maxBottom + 4, Math.max(marginX, dims.heightMm - boxH - 8));
+			commitLayout((prev) => ({
+				...prev,
+				elements: [
+					...prev.elements,
+					{
+						id: `el_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+						type: "custom_fields",
+						label: "Custom Fields",
+						xMm: marginX,
+						yMm,
+						widthMm: Math.max(40, dims.widthMm - marginX * 2),
+						heightMm: boxH,
+						zIndex: maxZ + 1,
+						visible: true,
+						locked: false,
+						flowMode: "auto_grow",
+						style: { paddingMm: 2.5 },
+						props: {},
+					},
+				],
+			}));
+		}
 	};
 
 	const previewNum = previewNumberingLocally(rules.numbering, rules.numbering.sequenceStart, "CUST001");
@@ -650,6 +681,14 @@ export const TemplateBuilderPage: React.FC = () => {
 								companyLogoUrl: companyLogoObjectUrl,
 								invoiceNumber: previewNum,
 								currency: rules.financials.currency,
+								customFields: Object.fromEntries(
+									rules.customFields
+										.filter((cf) => cf.key.trim().length > 0)
+										.map((cf) => [cf.key.trim(), cf.defaultValue || `[${cf.label || cf.key}]`]),
+								),
+								customFieldLabels: Object.fromEntries(
+									rules.customFields.filter((cf) => cf.key.trim().length > 0).map((cf) => [cf.key.trim(), cf.label || cf.key]),
+								),
 							}}
 						/>
 					</div>
@@ -661,6 +700,7 @@ export const TemplateBuilderPage: React.FC = () => {
 							heightMm={dims.heightMm}
 							layout={layout}
 							selectedEl={selectedEl}
+							customFieldDefs={rules.customFields}
 							description={description}
 							onDescriptionChange={setDescription}
 							onUpdateElement={updateElement}

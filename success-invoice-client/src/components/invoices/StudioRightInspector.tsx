@@ -24,7 +24,14 @@ import {
 	Upload,
 	X,
 } from "lucide-react";
-import type { CanvasElement, ProductTableColumnConfig, ProductTableColumnKey, TableLayoutVariant, TemplateLayoutSchema } from "../../types/api";
+import type {
+	CanvasElement,
+	CustomFieldDefinition,
+	ProductTableColumnConfig,
+	ProductTableColumnKey,
+	TableLayoutVariant,
+	TemplateLayoutSchema,
+} from "../../types/api";
 import { AVAILABLE_PRODUCT_COLUMNS, DEFAULT_PRODUCT_COLUMNS, DYNAMIC_TOKEN_OPTIONS, isClosedShape } from "./templateDefaults";
 import { templatesApi } from "../../api/endpoints";
 import { Button, Input, Select, Textarea } from "../ui/Primitives";
@@ -35,6 +42,7 @@ interface StudioRightInspectorProps {
 	heightMm: number;
 	layout: TemplateLayoutSchema;
 	selectedEl: CanvasElement | null;
+	customFieldDefs?: CustomFieldDefinition[];
 	description: string;
 	onDescriptionChange: (val: string) => void;
 	onUpdateElement: (id: string, patch: Partial<CanvasElement>, commit?: boolean) => void;
@@ -73,6 +81,7 @@ export const StudioRightInspector: React.FC<StudioRightInspectorProps> = ({
 	heightMm,
 	layout,
 	selectedEl,
+	customFieldDefs = [],
 	description,
 	onDescriptionChange,
 	onUpdateElement,
@@ -1022,15 +1031,28 @@ export const StudioRightInspector: React.FC<StudioRightInspectorProps> = ({
 						/>
 						<Select
 							label="Live Data Token"
-							hint="Automatically replaced with real customer, company, or invoice data when generating PDFs"
+							hint="Automatically replaced with real customer, company, custom field, or invoice data when generating PDFs"
 							value={String(selectedEl.props.token || "{{customer.fullName}}")}
 							onChange={(e) => patchProps({ token: e.target.value })}
 						>
-							{DYNAMIC_TOKEN_OPTIONS.map((opt) => (
-								<option key={opt.token} value={opt.token}>
-									{opt.label}
-								</option>
-							))}
+							<optgroup label="Standard Fields">
+								{DYNAMIC_TOKEN_OPTIONS.map((opt) => (
+									<option key={opt.token} value={opt.token}>
+										{opt.label}
+									</option>
+								))}
+							</optgroup>
+							{customFieldDefs.length > 0 && (
+								<optgroup label="Template Custom Fields">
+									{customFieldDefs
+										.filter((cf) => cf.key.trim().length > 0)
+										.map((cf) => (
+											<option key={`custom.${cf.key}`} value={`{{custom.${cf.key.trim()}}}`}>
+												Custom: {cf.label || cf.key}
+											</option>
+										))}
+								</optgroup>
+							)}
 						</Select>
 					</>
 				)}

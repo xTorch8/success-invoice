@@ -165,7 +165,7 @@ export const TemplatesPage: React.FC = () => {
 						Quota: {quota.used} / {quota.max} Templates
 					</Badge>
 					{limitReached ? (
-						<Button disabled title="Maximum template quota reached in v1.0.0">
+						<Button disabled title="Maximum template quota reached">
 							<Lock className="h-4 w-4" /> Limit Reached ({quota.max})
 						</Button>
 					) : (
@@ -181,7 +181,7 @@ export const TemplatesPage: React.FC = () => {
 			{limitReached && (
 				<div className="rounded-2xl bg-amber-50 border border-amber-200 px-4 py-3 text-xs text-amber-900 flex items-center justify-between gap-3">
 					<span>
-						<strong>ree Plan Limit:</strong> You are using all {quota.max} template slots. Edit an existing template or delete one to create a new
+						<strong>Free Plan Limit:</strong> You are using all {quota.max} template slots. Edit an existing template or delete one to create a new
 						layout.
 					</span>
 				</div>

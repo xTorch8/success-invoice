@@ -273,6 +273,78 @@ public sealed class AuditingAndPdfTests
     }
 
     [Fact]
+    public void PdfGenerator_RendersCustomFieldUserAddress_EvenWhenCanvasOmitsCustomFieldsBlock()
+    {
+        var generator = new PdfGeneratorService();
+        var owner = new ApplicationUser
+        {
+            FullName = "Evan Santosa",
+            CompanyName = "Success Studio",
+            CompanyAddress = "Jl. Jenderal Sudirman No. 1, Jakarta",
+            Email = "evan@studio.com"
+        };
+
+        var templateSnapshot = """
+        {
+          "pageWidthMm": 210,
+          "pageHeightMm": 297,
+          "rules": {
+            "customFields": [
+              { "key": "user_address", "label": "User Address", "type": "text", "required": false }
+            ]
+          },
+          "layoutSchema": {
+            "theme": { "primaryColor": "#172554", "accentColor": "#3B82F6", "surfaceColor": "#EEF6FF" },
+            "elements": [
+              {
+                "type": "company_info",
+                "xMm": 12, "yMm": 12, "widthMm": 90, "heightMm": 24, "zIndex": 1, "visible": true,
+                "style": {}, "props": {}
+              },
+              {
+                "type": "dynamic_field",
+                "xMm": 12, "yMm": 42, "widthMm": 90, "heightMm": 12, "zIndex": 2, "visible": true,
+                "style": {}, "props": { "label": "Owner Address", "token": "{{user.address}}" }
+              }
+            ]
+          }
+        }
+        """;
+
+        var invoice = new Invoice
+        {
+            InvoiceNumber = "INV-CF-001",
+            Status = InvoiceStatus.Draft,
+            IssueDate = new DateOnly(2026, 12, 6),
+            DueDate = new DateOnly(2026, 12, 20),
+            Currency = "IDR",
+            Subtotal = 18000m,
+            TotalAmount = 18000m,
+            CustomFieldsJson = """{"user_address":"Jl. Thamrin No. 99, Jakarta"}""",
+            CustomerSnapshotJson = """{"customerCode":"C-01","fullName":"Client A"}""",
+            TemplateSnapshotJson = templateSnapshot,
+            Items =
+            [
+                new InvoiceItem
+                {
+                    SortOrder = 1,
+                    ProductCodeSnapshot = "P-1",
+                    ProductNameSnapshot = "Service",
+                    UnitOfMeasurementSnapshot = "pcs",
+                    Quantity = 1,
+                    UnitPrice = 18000m,
+                    LineTotal = 18000m
+                }
+            ]
+        };
+
+        var pdfBytes = generator.GenerateInvoicePdf(invoice, owner);
+
+        Assert.NotEmpty(pdfBytes);
+        Assert.Equal("%PDF-", Encoding.ASCII.GetString(pdfBytes.Take(5).ToArray()));
+    }
+
+    [Fact]
     public void ApiResponse_SerializesWithExactRequiredEnvelopeKeys()
     {
         var ok = ApiResponse<object>.Ok(new { id = 1 }, "Done");
