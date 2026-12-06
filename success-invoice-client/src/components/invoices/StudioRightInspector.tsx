@@ -146,6 +146,10 @@ export const StudioRightInspector: React.FC<StudioRightInspectorProps> = ({
 						<kbd className="font-mono px-1.5 bg-white rounded border border-[#BFDBFE]">Ctrl+Z / Y</kbd>
 					</div>
 					<div className="flex justify-between">
+						<span>Copy / Paste</span>
+						<kbd className="font-mono px-1.5 bg-white rounded border border-[#BFDBFE]">Ctrl+C / V</kbd>
+					</div>
+					<div className="flex justify-between">
 						<span>Duplicate</span>
 						<kbd className="font-mono px-1.5 bg-white rounded border border-[#BFDBFE]">Ctrl+D</kbd>
 					</div>
@@ -1010,9 +1014,15 @@ export const StudioRightInspector: React.FC<StudioRightInspectorProps> = ({
 
 				{selectedEl.type === "dynamic_field" && (
 					<>
-						<Input label="Field Label" value={String(selectedEl.props.label || "")} onChange={(e) => patchProps({ label: e.target.value })} />
+						<Input
+							label="Field Label"
+							hint="Optional small heading displayed above the live value"
+							value={String(selectedEl.props.label || "")}
+							onChange={(e) => patchProps({ label: e.target.value })}
+						/>
 						<Select
 							label="Live Data Token"
+							hint="Automatically replaced with real customer, company, or invoice data when generating PDFs"
 							value={String(selectedEl.props.token || "{{customer.fullName}}")}
 							onChange={(e) => patchProps({ token: e.target.value })}
 						>

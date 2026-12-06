@@ -3,10 +3,12 @@ import { Link, useNavigate } from "react-router-dom";
 import { ArrowRightLeft, Download, FileText, Pencil, Plus, Trash2 } from "lucide-react";
 import { invoicesApi } from "../../api/endpoints";
 import { ApiClientError } from "../../api/client";
+import { useAuth } from "../../contexts/AuthContext";
 import { useToast } from "../../contexts/ToastContext";
 import type { InvoiceStatus, InvoiceSummary, SortDirection } from "../../types/api";
 import { DataTable, type DataTableColumn } from "../../components/ui/DataTable";
 import { Badge, Button, EmptyState, Input, Modal } from "../../components/ui/Primitives";
+import { formatCurrencyCode } from "../../utils/currency";
 
 const STATUS_BADGE: Record<InvoiceStatus, "slate" | "blue" | "green" | "red" | "amber"> = {
 	Draft: "slate",
@@ -25,8 +27,10 @@ const STATUS_OPTIONS: Array<{ value: InvoiceStatus; label: string; description: 
 ];
 
 export const InvoicesPage: React.FC = () => {
+	const { user } = useAuth();
 	const { toast } = useToast();
 	const navigate = useNavigate();
+	const hasTemplates = (user?.quota.templatesUsed ?? 0) > 0;
 
 	const [rows, setRows] = useState<InvoiceSummary[]>([]);
 	const [totalCount, setTotalCount] = useState(0);
@@ -177,11 +181,7 @@ export const InvoicesPage: React.FC = () => {
 			key: "totalAmount",
 			header: "Total",
 			align: "right",
-			render: (i) => (
-				<span className="font-bold text-[#172554] whitespace-nowrap">
-					{i.currency} {i.totalAmount.toFixed(2)}
-				</span>
-			),
+			render: (i) => <span className="font-bold text-[#172554] whitespace-nowrap">{formatCurrencyCode(i.totalAmount, i.currency)}</span>,
 		},
 		{
 			key: "actions",
@@ -240,12 +240,34 @@ export const InvoicesPage: React.FC = () => {
 						Create, manage, update status, and export PDF invoices governed by your Master Invoice Templates.
 					</p>
 				</div>
-				<Link to="/invoices/new">
-					<Button>
+				{hasTemplates ? (
+					<Link to="/invoices/new">
+						<Button>
+							<Plus className="h-4 w-4" /> New Invoice
+						</Button>
+					</Link>
+				) : (
+					<Button type="button" disabled title="Create at least one Master Invoice Template first before generating invoices.">
 						<Plus className="h-4 w-4" /> New Invoice
 					</Button>
-				</Link>
+				)}
 			</div>
+
+			{!hasTemplates && (
+				<div className="rounded-2xl border border-amber-200 bg-amber-50/80 px-5 py-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+					<div>
+						<p className="text-sm font-bold text-amber-900">No Master Invoice Template Yet</p>
+						<p className="text-xs text-amber-800 mt-0.5">
+							Create at least one Master Invoice Template first to define your invoice layout, numbering format, and tax/discount rules.
+						</p>
+					</div>
+					<Link to="/templates/new">
+						<Button size="sm">
+							<Plus className="h-4 w-4" /> Create Template
+						</Button>
+					</Link>
+				</div>
+			)}
 
 			<DataTable
 				columns={columns}
@@ -287,18 +309,33 @@ export const InvoicesPage: React.FC = () => {
 					setPageNumber(1);
 				}}
 				emptyState={
-					<EmptyState
-						icon={<FileText className="h-7 w-7" />}
-						title="No invoices generated yet"
-						description="Create an invoice using one of your Master Invoice Templates to automatically apply numbering and tax rules."
-						action={
-							<Link to="/invoices/new">
-								<Button>
-									<Plus className="h-4 w-4" /> Create First Invoice
-								</Button>
-							</Link>
-						}
-					/>
+					hasTemplates ? (
+						<EmptyState
+							icon={<FileText className="h-7 w-7" />}
+							title="No invoices generated yet"
+							description="Create an invoice using one of your Master Invoice Templates to automatically apply numbering and tax rules."
+							action={
+								<Link to="/invoices/new">
+									<Button>
+										<Plus className="h-4 w-4" /> Create First Invoice
+									</Button>
+								</Link>
+							}
+						/>
+					) : (
+						<EmptyState
+							icon={<FileText className="h-7 w-7" />}
+							title="Create a template first"
+							description="Invoices are governed by your Master Invoice Templates. Create your first template to start generating invoices."
+							action={
+								<Link to="/templates/new">
+									<Button>
+										<Plus className="h-4 w-4" /> Create Master Template
+									</Button>
+								</Link>
+							}
+						/>
+					)
 				}
 			/>
 

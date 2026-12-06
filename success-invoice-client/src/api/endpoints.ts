@@ -5,9 +5,12 @@ import type {
 	ApiResponse,
 	AuditLogEntry,
 	AuthTokenResponse,
+	CurrencyConversion,
+	CurrencyInfo,
 	Customer,
 	CustomerFormPayload,
 	DashboardSummary,
+	ExchangeRateSnapshot,
 	InvoiceDetail,
 	InvoiceFormPayload,
 	InvoiceStatus,
@@ -50,6 +53,7 @@ export const authApi = {
 		companyPhone?: string | null;
 		companyEmail?: string | null;
 		companyTaxId?: string | null;
+		defaultCurrency?: string | null;
 	}) => unwrap<UserProfile>(httpClient.put<ApiResponse<UserProfile>>("/api/v1/auth/me", payload)),
 	uploadCompanyLogo: (file: File) => {
 		const form = new FormData();
@@ -71,12 +75,37 @@ export const authApi = {
 	},
 };
 
+export const currenciesApi = {
+	list: () => unwrap<CurrencyInfo[]>(httpClient.get<ApiResponse<CurrencyInfo[]>>("/api/v1/currencies")),
+	getRates: (baseCurrency = "USD", refresh = false) =>
+		unwrap<ExchangeRateSnapshot>(
+			httpClient.get<ApiResponse<ExchangeRateSnapshot>>("/api/v1/currencies/rates", {
+				params: { baseCurrency, ...(refresh ? { refresh: true } : {}) },
+			}),
+		),
+	convert: (from: string, to: string, amount: number) =>
+		unwrap<CurrencyConversion>(
+			httpClient.get<ApiResponse<CurrencyConversion>>("/api/v1/currencies/convert", {
+				params: { from, to, amount },
+			}),
+		),
+};
+
 export const dashboardApi = {
-	getSummary: (params?: { fromDate?: string; toDate?: string }) =>
+	getSummary: (params?: { fromDate?: string; toDate?: string; currency?: string; refreshRates?: boolean }) =>
 		unwrap<DashboardSummary>(httpClient.get<ApiResponse<DashboardSummary>>("/api/v1/dashboard/summary", { params })),
-	getRevenueTrend: (months = 6) =>
-		unwrap<MonthlyRevenuePoint[]>(httpClient.get<ApiResponse<MonthlyRevenuePoint[]>>("/api/v1/dashboard/revenue-trend", { params: { months } })),
-	getTopEntities: () => unwrap<TopEntities>(httpClient.get<ApiResponse<TopEntities>>("/api/v1/dashboard/top-entities")),
+	getRevenueTrend: (months = 6, currency?: string, refreshRates = false) =>
+		unwrap<MonthlyRevenuePoint[]>(
+			httpClient.get<ApiResponse<MonthlyRevenuePoint[]>>("/api/v1/dashboard/revenue-trend", {
+				params: { months, ...(currency ? { currency } : {}), ...(refreshRates ? { refreshRates: true } : {}) },
+			}),
+		),
+	getTopEntities: (currency?: string, refreshRates = false) =>
+		unwrap<TopEntities>(
+			httpClient.get<ApiResponse<TopEntities>>("/api/v1/dashboard/top-entities", {
+				params: { ...(currency ? { currency } : {}), ...(refreshRates ? { refreshRates: true } : {}) },
+			}),
+		),
 };
 
 export const customersApi = {

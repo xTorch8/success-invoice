@@ -1,5 +1,11 @@
 namespace SuccessInvoice.DTOs.Dashboard;
 
+public sealed record CurrencyBreakdownDto(
+    string Currency,
+    int InvoiceCount,
+    decimal NativeTotalBilled,
+    decimal ConvertedTotalBilled);
+
 public sealed record DashboardSummaryDto(
     decimal TotalRevenuePaid,
     decimal TotalBilled,
@@ -16,7 +22,10 @@ public sealed record DashboardSummaryDto(
     int TotalProducts,
     int TemplatesUsed,
     int MaxTemplates,
-    string PrimaryCurrency);
+    string PrimaryCurrency,
+    DateTime? ExchangeRatesUpdatedAtUtc = null,
+    bool UsedFallbackRates = false,
+    IReadOnlyList<CurrencyBreakdownDto>? CurrencyBreakdown = null);
 
 public sealed record MonthlyRevenuePointDto(
     string Month,
@@ -41,4 +50,3 @@ public sealed record TopProductDto(
 public sealed record TopEntitiesDto(
     IReadOnlyList<TopCustomerDto> TopCustomers,
     IReadOnlyList<TopProductDto> TopProducts);
-

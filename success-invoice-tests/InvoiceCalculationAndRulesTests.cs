@@ -39,13 +39,13 @@ public sealed class InvoiceCalculationAndRulesTests
             CustomFields: null,
             Items:
             [
-                new InvoiceItemRequest(null, "P1", "Consulting", null, "hr", Quantity: 2m, UnitPrice: 100m, DiscountAmount: 20m, TaxRate: 10m)
+                new InvoiceItemRequest(null, "P1", "Consulting", null, "hr", Quantity: 2m, UnitPrice: 100m, DiscountAmount: 10m, TaxRate: 10m)
             ]);
 
         var (items, subtotal, invDiscount, tax, total) = InvoiceService.ComputeFinancials(request, rules, []);
 
         Assert.Single(items);
-        Assert.Equal(180m, subtotal);     // 2 * 100 - 20
+        Assert.Equal(180m, subtotal);     // 2 * 100 - 10% (20)
         Assert.Equal(10m, invDiscount);
         Assert.Equal(18m, tax);           // 10% of 180
         Assert.Equal(188m, total);        // 180 - 10 + 18
@@ -125,6 +125,7 @@ public sealed class InvoiceCalculationAndRulesTests
         var userStoreMock = new Mock<IUserStore<ApplicationUser>>();
         var userManager = new UserManager<ApplicationUser>(userStoreMock.Object, null!, null!, null!, null!, null!, null!, null!, null!);
 
+        var fxMock = new Mock<IExchangeRateService>();
         var service = new InvoiceService(
             new InvoiceRepository(db),
             new InvoiceTemplateRepository(db),
@@ -136,7 +137,8 @@ public sealed class InvoiceCalculationAndRulesTests
             blobMock.Object,
             auditMock.Object,
             userManager,
-            Options.Create(new StorageSettings()));
+            Options.Create(new StorageSettings()),
+            fxMock.Object);
 
         var req = new InvoiceRequest(
             template.Id,

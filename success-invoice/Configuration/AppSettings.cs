@@ -84,3 +84,18 @@ public sealed class ObservabilitySettings
     public string? OtlpEndpoint { get; set; }
 }
 
+public sealed class ExchangeRateSettings
+{
+    public const string SectionName = "ExchangeRateSettings";
+
+    /// <summary>
+    /// Base URL template for live FX rates. Use {base} placeholder for base currency code.
+    /// Default uses open.er-api.com (keyless, supports 160+ currencies including IDR, USD, EUR, SGD, MYR, JPY).
+    /// </summary>
+    public string ProviderUrl { get; set; } = "https://open.er-api.com/v6/latest/{base}";
+    public string? ApiKey { get; set; }
+    public string BaseCurrency { get; set; } = "USD";
+    public int CacheDurationMinutes { get; set; } = 10;
+    public int TimeoutSeconds { get; set; } = 5;
+}
+

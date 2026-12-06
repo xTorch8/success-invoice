@@ -5,6 +5,7 @@ import { ApiClientError } from "../../api/client";
 import { useAuth } from "../../contexts/AuthContext";
 import { useToast } from "../../contexts/ToastContext";
 import { Button, Card, Input, Select, Textarea } from "../../components/ui/Primitives";
+import { DEFAULT_CURRENCIES, normalizeCurrency } from "../../utils/currency";
 
 const DEFAULT_JOB_OPTIONS = [
 	"Business Owner / Founder",
@@ -32,6 +33,7 @@ export const SettingsPage: React.FC = () => {
 	const [companyPhone, setCompanyPhone] = useState(user?.companyPhone || "");
 	const [companyEmail, setCompanyEmail] = useState(user?.companyEmail || "");
 	const [companyTaxId, setCompanyTaxId] = useState(user?.companyTaxId || "");
+	const [defaultCurrency, setDefaultCurrency] = useState(normalizeCurrency(user?.defaultCurrency, "USD"));
 
 	const [saving, setSaving] = useState(false);
 	const [uploadingLogo, setUploadingLogo] = useState(false);
@@ -60,6 +62,7 @@ export const SettingsPage: React.FC = () => {
 		setCompanyPhone(user.companyPhone || "");
 		setCompanyEmail(user.companyEmail || "");
 		setCompanyTaxId(user.companyTaxId || "");
+		setDefaultCurrency(normalizeCurrency(user.defaultCurrency, "USD"));
 	}, [user, jobOptions]);
 
 	const handleSaveSettings = async (e: React.FormEvent) => {
@@ -75,6 +78,7 @@ export const SettingsPage: React.FC = () => {
 				companyPhone: companyPhone || null,
 				companyEmail: companyEmail || null,
 				companyTaxId: companyTaxId || null,
+				defaultCurrency,
 			});
 			setUserProfile(updated);
 			toast("success", "Settings saved", "Your company profile and address will appear on invoices and previews.");
@@ -207,6 +211,13 @@ export const SettingsPage: React.FC = () => {
 							onChange={(e) => setCompanyEmail(e.target.value)}
 						/>
 						<Input label="Company Phone" placeholder="+62 21 555 0199" value={companyPhone} onChange={(e) => setCompanyPhone(e.target.value)} />
+						<Select label="Default Display Currency" value={defaultCurrency} onChange={(e) => setDefaultCurrency(e.target.value.toUpperCase())}>
+							{DEFAULT_CURRENCIES.map((c) => (
+								<option key={c.code} value={c.code}>
+									{c.code} — {c.name} ({c.symbol})
+								</option>
+							))}
+						</Select>
 					</div>
 
 					<Textarea

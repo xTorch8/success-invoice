@@ -8,7 +8,37 @@ import { ToastProvider } from "../contexts/ToastContext";
 
 const updateStatusMock = vi.fn().mockResolvedValue({});
 
+vi.mock("../contexts/AuthContext", () => ({
+	useAuth: () => ({
+		user: {
+			id: "user-1",
+			email: "test@example.com",
+			fullName: "Test User",
+			jobTitle: "Freelancer",
+			roles: ["User"],
+			quota: { planCode: "FREE", planName: "Free Plan", templatesUsed: 1, maxTemplates: 2, monthlyInvoicesUsed: 1, maxMonthlyInvoices: null },
+		},
+		companyLogoObjectUrl: null,
+		isLoading: false,
+		isAuthenticated: true,
+		isAdmin: false,
+	}),
+}));
+
 vi.mock("../api/endpoints", () => ({
+	currenciesApi: {
+		list: vi.fn().mockResolvedValue([
+			{ code: "USD", name: "US Dollar", symbol: "$", decimalPlaces: 2, locale: "en-US" },
+			{ code: "IDR", name: "Indonesian Rupiah", symbol: "Rp", decimalPlaces: 0, locale: "id-ID" },
+		]),
+		getRates: vi.fn().mockResolvedValue({
+			baseCurrency: "USD",
+			rates: { USD: 1, IDR: 16000 },
+			fetchedAtUtc: "2026-12-06T05:00:00Z",
+			provider: "test",
+			isFallback: false,
+		}),
+	},
 	dashboardApi: {
 		getSummary: vi.fn().mockResolvedValue({
 			totalRevenuePaid: 1000,

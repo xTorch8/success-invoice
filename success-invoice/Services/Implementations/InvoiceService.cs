@@ -2,6 +2,7 @@ using System.Text.Json;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.Options;
 using SuccessInvoice.Configuration;
+using SuccessInvoice.Domain.Constants;
 using SuccessInvoice.Domain.Entities;
 using SuccessInvoice.Domain.Enums;
 using SuccessInvoice.Domain.Exceptions;
@@ -35,7 +36,8 @@ public sealed class InvoiceService(
     IBlobStorageService blobStorage,
     IAuditLogService auditLogService,
     UserManager<ApplicationUser> userManager,
-    IOptions<StorageSettings> storageOptions) : IInvoiceService
+    IOptions<StorageSettings> storageOptions,
+    IExchangeRateService exchangeRateService) : IInvoiceService
 {
     private readonly StorageSettings _storageSettings = storageOptions.Value;
 
@@ -111,7 +113,17 @@ public sealed class InvoiceService(
         }
 
         var productLookup = await LoadProductLookupAsync(userId, request.Items, cancellationToken);
-        var (items, subtotal, invoiceDiscount, taxAmount, totalAmount) = ComputeFinancials(request, rules, productLookup);
+        var invoiceCurrency = CurrencyCatalog.Normalize(
+            !string.IsNullOrWhiteSpace(request.Currency) ? request.Currency : rules.Financials.Currency);
+
+        ExchangeRateSnapshot? fxSnapshot = null;
+        if (NeedsCurrencyConversion(request.Items, productLookup, invoiceCurrency))
+        {
+            fxSnapshot = await exchangeRateService.GetRatesAsync("USD", forceRefresh: false, cancellationToken);
+        }
+
+        var (items, subtotal, invoiceDiscount, taxAmount, totalAmount) = ComputeFinancials(
+            request, rules, productLookup, invoiceCurrency, fxSnapshot, exchangeRateService);
 
         var dueDate = request.DueDate ?? request.IssueDate.AddDays(Math.Max(0, rules.Financials.DefaultDueDays));
         var notes = request.Notes ?? rules.Defaults.Notes;
@@ -126,7 +138,8 @@ public sealed class InvoiceService(
             Status = InvoiceStatus.Draft,
             IssueDate = request.IssueDate,
             DueDate = dueDate,
-            Currency = string.IsNullOrWhiteSpace(rules.Financials.Currency) ? "USD" : rules.Financials.Currency.ToUpperInvariant(),
+            Currency = invoiceCurrency,
+            ExchangeRateTimestampUtc = fxSnapshot?.FetchedAtUtc,
             Subtotal = subtotal,
             DiscountAmount = invoiceDiscount,
             TaxAmount = taxAmount,
@@ -186,13 +199,27 @@ public sealed class InvoiceService(
         }
 
         var productLookup = await LoadProductLookupAsync(userId, request.Items, cancellationToken);
-        var (newItems, subtotal, invoiceDiscount, taxAmount, totalAmount) = ComputeFinancials(request, rules, productLookup);
+        var invoiceCurrency = CurrencyCatalog.Normalize(
+            !string.IsNullOrWhiteSpace(request.Currency) ? request.Currency : rules.Financials.Currency);
+
+        ExchangeRateSnapshot? fxSnapshot = null;
+        if (NeedsCurrencyConversion(request.Items, productLookup, invoiceCurrency))
+        {
+            fxSnapshot = await exchangeRateService.GetRatesAsync("USD", forceRefresh: false, cancellationToken);
+        }
+
+        var (newItems, subtotal, invoiceDiscount, taxAmount, totalAmount) = ComputeFinancials(
+            request, rules, productLookup, invoiceCurrency, fxSnapshot, exchangeRateService);
 
         invoice.TemplateId = template.Id;
         invoice.CustomerId = customer.Id;
         invoice.IssueDate = request.IssueDate;
         invoice.DueDate = request.DueDate ?? request.IssueDate.AddDays(Math.Max(0, rules.Financials.DefaultDueDays));
-        invoice.Currency = string.IsNullOrWhiteSpace(rules.Financials.Currency) ? "USD" : rules.Financials.Currency.ToUpperInvariant();
+        invoice.Currency = invoiceCurrency;
+        if (fxSnapshot is not null)
+        {
+            invoice.ExchangeRateTimestampUtc = fxSnapshot.FetchedAtUtc;
+        }
         invoice.Subtotal = subtotal;
         invoice.DiscountAmount = invoiceDiscount;
         invoice.TaxAmount = taxAmount;
@@ -441,11 +468,43 @@ public sealed class InvoiceService(
         }
     }
 
+    private static bool NeedsCurrencyConversion(
+        IReadOnlyList<InvoiceItemRequest> items,
+        Dictionary<Guid, Product> productLookup,
+        string invoiceCurrency)
+    {
+        foreach (var item in items)
+        {
+            if (item.ProductId.HasValue &&
+                productLookup.TryGetValue(item.ProductId.Value, out var product) &&
+                !string.Equals(CurrencyCatalog.Normalize(product.Currency), invoiceCurrency, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+
+            if (!string.IsNullOrWhiteSpace(item.SourceCurrency) &&
+                !string.Equals(CurrencyCatalog.Normalize(item.SourceCurrency), invoiceCurrency, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
     public static (List<InvoiceItem> Items, decimal Subtotal, decimal InvoiceDiscount, decimal TaxAmount, decimal TotalAmount) ComputeFinancials(
         InvoiceRequest request,
         TemplateRulesDto rules,
-        Dictionary<Guid, Product> productLookup)
+        Dictionary<Guid, Product> productLookup,
+        string? invoiceCurrency = null,
+        ExchangeRateSnapshot? fxSnapshot = null,
+        IExchangeRateService? exchangeRateService = null)
     {
+        var targetCurrency = CurrencyCatalog.Normalize(
+            !string.IsNullOrWhiteSpace(invoiceCurrency)
+                ? invoiceCurrency
+                : (!string.IsNullOrWhiteSpace(request.Currency) ? request.Currency : rules.Financials.Currency));
+        var decimals = CurrencyCatalog.GetDecimalPlaces(targetCurrency);
+
         var items = new List<InvoiceItem>();
         decimal subtotal = 0m;
         decimal totalTax = 0m;
@@ -458,9 +517,54 @@ public sealed class InvoiceService(
                 ? p
                 : null;
 
-            var gross = Math.Round(reqItem.Quantity * reqItem.UnitPrice, 2, MidpointRounding.AwayFromZero);
-            var itemDiscount = rules.Financials.AllowItemDiscount ? Math.Min(gross, Math.Max(0m, reqItem.DiscountAmount)) : 0m;
-            var netBeforeTax = Math.Max(0m, gross - itemDiscount);
+            string? sourceCurrency = !string.IsNullOrWhiteSpace(reqItem.SourceCurrency)
+                ? CurrencyCatalog.Normalize(reqItem.SourceCurrency)
+                : (matchedProduct is not null ? CurrencyCatalog.Normalize(matchedProduct.Currency) : null);
+
+            decimal? sourceUnitPrice = reqItem.SourceUnitPrice ?? matchedProduct?.BasePrice;
+            decimal? exchangeRateApplied = reqItem.ExchangeRateApplied;
+            decimal effectiveUnitPrice = reqItem.UnitPrice;
+
+            // Convert product price automatically when source currency differs from invoice currency and client hasn't already applied a rate
+            if (!string.IsNullOrWhiteSpace(sourceCurrency) &&
+                !string.Equals(sourceCurrency, targetCurrency, StringComparison.OrdinalIgnoreCase) &&
+                fxSnapshot is not null &&
+                exchangeRateService is not null)
+            {
+                var liveRate = exchangeRateService.GetRate(sourceCurrency, targetCurrency, fxSnapshot);
+                if (!exchangeRateApplied.HasValue || exchangeRateApplied.Value <= 0m)
+                {
+                    exchangeRateApplied = Math.Round(liveRate, 6, MidpointRounding.AwayFromZero);
+                    if (matchedProduct is not null && reqItem.UnitPrice == matchedProduct.BasePrice)
+                    {
+                        effectiveUnitPrice = exchangeRateService.ConvertUsingSnapshot(
+                            matchedProduct.BasePrice, sourceCurrency, targetCurrency, fxSnapshot, roundToTargetDecimals: true);
+                    }
+                }
+            }
+            else if (string.Equals(sourceCurrency, targetCurrency, StringComparison.OrdinalIgnoreCase))
+            {
+                exchangeRateApplied ??= 1m;
+            }
+
+            // Convert production cost snapshot from product currency into invoice currency so gross profit math is always same-currency
+            decimal? convertedProductionCost = matchedProduct?.ProductionCost;
+            if (matchedProduct?.ProductionCost.HasValue == true)
+            {
+                var prodCurrency = CurrencyCatalog.Normalize(matchedProduct.Currency);
+                if (!string.Equals(prodCurrency, targetCurrency, StringComparison.OrdinalIgnoreCase) &&
+                    fxSnapshot is not null &&
+                    exchangeRateService is not null)
+                {
+                    convertedProductionCost = exchangeRateService.ConvertUsingSnapshot(
+                        matchedProduct.ProductionCost.Value, prodCurrency, targetCurrency, fxSnapshot, roundToTargetDecimals: true);
+                }
+            }
+
+            var gross = Math.Round(reqItem.Quantity * effectiveUnitPrice, decimals, MidpointRounding.AwayFromZero);
+            var itemDiscountPercent = rules.Financials.AllowItemDiscount ? Math.Clamp(reqItem.DiscountAmount, 0m, 100m) : 0m;
+            var itemDiscountValue = Math.Round(gross * (itemDiscountPercent / 100m), decimals, MidpointRounding.AwayFromZero);
+            var netBeforeTax = Math.Max(0m, gross - itemDiscountValue);
             var effectiveTaxRate = rules.Financials.EnableTax
                 ? (reqItem.TaxRate >= 0m ? reqItem.TaxRate : rules.Financials.DefaultTaxRate)
                 : 0m;
@@ -474,12 +578,12 @@ public sealed class InvoiceService(
             }
             else if (isInclusiveTax)
             {
-                itemTax = Math.Round(netBeforeTax - (netBeforeTax / (1m + effectiveTaxRate / 100m)), 2, MidpointRounding.AwayFromZero);
+                itemTax = Math.Round(netBeforeTax - (netBeforeTax / (1m + effectiveTaxRate / 100m)), decimals, MidpointRounding.AwayFromZero);
                 lineTotal = netBeforeTax;
             }
             else
             {
-                itemTax = Math.Round(netBeforeTax * (effectiveTaxRate / 100m), 2, MidpointRounding.AwayFromZero);
+                itemTax = Math.Round(netBeforeTax * (effectiveTaxRate / 100m), decimals, MidpointRounding.AwayFromZero);
                 lineTotal = netBeforeTax + itemTax;
             }
 
@@ -501,9 +605,12 @@ public sealed class InvoiceService(
                     ? reqItem.UnitOfMeasurement.Trim()
                     : matchedProduct?.UnitOfMeasurement ?? "pcs",
                 Quantity = reqItem.Quantity,
-                UnitPrice = reqItem.UnitPrice,
-                ProductionCostSnapshot = matchedProduct?.ProductionCost,
-                DiscountAmount = itemDiscount,
+                UnitPrice = Math.Round(effectiveUnitPrice, decimals, MidpointRounding.AwayFromZero),
+                SourceCurrency = sourceCurrency,
+                SourceUnitPrice = sourceUnitPrice,
+                ExchangeRateApplied = exchangeRateApplied,
+                ProductionCostSnapshot = convertedProductionCost,
+                DiscountAmount = itemDiscountPercent,
                 TaxRate = effectiveTaxRate,
                 LineTotal = lineTotal,
                 IsActive = true
@@ -520,10 +627,10 @@ public sealed class InvoiceService(
 
         return (
             items,
-            Math.Round(subtotal, 2, MidpointRounding.AwayFromZero),
-            Math.Round(invoiceDiscount, 2, MidpointRounding.AwayFromZero),
-            Math.Round(totalTax, 2, MidpointRounding.AwayFromZero),
-            Math.Round(totalAmount, 2, MidpointRounding.AwayFromZero));
+            Math.Round(subtotal, decimals, MidpointRounding.AwayFromZero),
+            Math.Round(invoiceDiscount, decimals, MidpointRounding.AwayFromZero),
+            Math.Round(totalTax, decimals, MidpointRounding.AwayFromZero),
+            Math.Round(totalAmount, decimals, MidpointRounding.AwayFromZero));
     }
 
     private static string SerializeCustomFields(Dictionary<string, string>? values, IReadOnlyList<CustomFieldDefinitionDto> defs)
@@ -606,6 +713,7 @@ public sealed class InvoiceService(
         i.IssueDate,
         i.DueDate,
         i.Currency,
+        i.ExchangeRateTimestampUtc,
         i.Subtotal,
         i.DiscountAmount,
         i.TaxAmount,
@@ -626,6 +734,7 @@ public sealed class InvoiceService(
         i.IssueDate,
         i.DueDate,
         i.Currency,
+        i.ExchangeRateTimestampUtc,
         i.Subtotal,
         i.DiscountAmount,
         i.TaxAmount,
@@ -650,7 +759,10 @@ public sealed class InvoiceService(
             x.ProductionCostSnapshot,
             x.DiscountAmount,
             x.TaxRate,
-            x.LineTotal)).ToList(),
+            x.LineTotal,
+            x.SourceCurrency,
+            x.SourceUnitPrice,
+            x.ExchangeRateApplied)).ToList(),
         !string.IsNullOrWhiteSpace(i.PdfBlobPath),
         i.PdfRevision,
         i.IsActive,

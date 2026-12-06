@@ -1,14 +1,15 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { ArrowLeft, Plus, Save, Trash2 } from "lucide-react";
-import { customersApi, invoicesApi, productsApi, templatesApi } from "../../api/endpoints";
+import { ArrowLeft, Plus, RefreshCw, Save, Trash2 } from "lucide-react";
+import { currenciesApi, customersApi, invoicesApi, productsApi, templatesApi } from "../../api/endpoints";
 import { ApiClientError } from "../../api/client";
 import { useAuth } from "../../contexts/AuthContext";
 import { useToast } from "../../contexts/ToastContext";
-import type { Customer, InvoiceItemPayload, InvoiceTemplate, Product } from "../../types/api";
+import type { CurrencyInfo, Customer, ExchangeRateSnapshot, InvoiceItemPayload, InvoiceTemplate, Product } from "../../types/api";
 import { createDefaultLayout, previewNumberingLocally } from "../../components/invoices/templateDefaults";
 import { FreeformCanvas } from "../../components/invoices/FreeformCanvas";
 import { Badge, Button, Card, Input, Select, Textarea } from "../../components/ui/Primitives";
+import { convertCurrency, DEFAULT_CURRENCIES, formatCurrencyCode, getCurrencyDecimals, normalizeCurrency } from "../../utils/currency";
 
 const todayStr = () => new Date().toISOString().slice(0, 10);
 
@@ -22,9 +23,14 @@ export const InvoiceEditorPage: React.FC = () => {
 	const [templates, setTemplates] = useState<InvoiceTemplate[]>([]);
 	const [customers, setCustomers] = useState<Customer[]>([]);
 	const [products, setProducts] = useState<Product[]>([]);
+	const [currencies, setCurrencies] = useState<CurrencyInfo[]>(DEFAULT_CURRENCIES);
+	const [rateSnapshot, setRateSnapshot] = useState<ExchangeRateSnapshot | null>(null);
+	const [refreshingRates, setRefreshingRates] = useState(false);
+	const [loadingDeps, setLoadingDeps] = useState(true);
 
 	const [templateId, setTemplateId] = useState("");
 	const [customerId, setCustomerId] = useState("");
+	const [invoiceCurrency, setInvoiceCurrency] = useState(normalizeCurrency(user?.defaultCurrency, "USD"));
 	const [manualNumber, setManualNumber] = useState("");
 	const [issueDate, setIssueDate] = useState(todayStr());
 	const [dueDate, setDueDate] = useState(todayStr());
@@ -50,30 +56,41 @@ export const InvoiceEditorPage: React.FC = () => {
 	const [saving, setSaving] = useState(false);
 
 	useEffect(() => {
-		Promise.all([templatesApi.list({ pageSize: 100 }), customersApi.list({ pageSize: 100 }), productsApi.list({ pageSize: 100 })]).then(
-			([tRes, cRes, pRes]) => {
+		setLoadingDeps(true);
+		Promise.all([
+			templatesApi.list({ pageSize: 100 }),
+			customersApi.list({ pageSize: 100 }),
+			productsApi.list({ pageSize: 100 }),
+			currenciesApi.list().catch(() => DEFAULT_CURRENCIES),
+			currenciesApi.getRates("USD").catch(() => null),
+		])
+			.then(([tRes, cRes, pRes, currRes, ratesRes]) => {
 				setTemplates(tRes.templates.items);
 				setCustomers(cRes.items);
 				setProducts(pRes.items);
+				if (currRes.length > 0) setCurrencies(currRes);
+				if (ratesRes) setRateSnapshot(ratesRes);
 
 				if (!isEdit && tRes.templates.items.length > 0) {
 					const def = tRes.templates.items.find((t) => t.isDefault) || tRes.templates.items[0];
 					setTemplateId(def.id);
+					setInvoiceCurrency(normalizeCurrency(def.rules.financials.currency, user?.defaultCurrency || "USD"));
 					setNotes(def.rules.defaults.notes || "");
 					setTerms(def.rules.defaults.terms || "");
 				}
 				if (!isEdit && cRes.items.length > 0) {
 					setCustomerId(cRes.items[0].id);
 				}
-			},
-		);
-	}, [isEdit]);
+			})
+			.finally(() => setLoadingDeps(false));
+	}, [isEdit, user?.defaultCurrency]);
 
 	useEffect(() => {
 		if (!id) return;
 		invoicesApi.getById(id).then((inv) => {
 			setTemplateId(inv.templateId);
 			setCustomerId(inv.customerId);
+			setInvoiceCurrency(normalizeCurrency(inv.currency, "USD"));
 			setExistingNumber(inv.invoiceNumber);
 			setExistingStatus(inv.status);
 			setManualNumber(inv.invoiceNumber);
@@ -94,6 +111,9 @@ export const InvoiceEditorPage: React.FC = () => {
 					unitPrice: x.unitPrice,
 					discountAmount: x.discountAmount,
 					taxRate: x.taxRate,
+					sourceCurrency: x.sourceCurrency,
+					sourceUnitPrice: x.sourceUnitPrice,
+					exchangeRateApplied: x.exchangeRateApplied,
 				})),
 			);
 		});
@@ -111,7 +131,8 @@ export const InvoiceEditorPage: React.FC = () => {
 
 		for (const item of items) {
 			const gross = item.quantity * item.unitPrice;
-			const itemDisc = rules?.financials.allowItemDiscount ? Math.min(gross, Math.max(0, item.discountAmount)) : 0;
+			const itemDiscPct = rules?.financials.allowItemDiscount !== false ? Math.min(100, Math.max(0, item.discountAmount)) : 0;
+			const itemDisc = gross * (itemDiscPct / 100);
 			const net = Math.max(0, gross - itemDisc);
 			const rate = enableTax ? Math.max(0, item.taxRate) : 0;
 			const itemTax = rate <= 0 ? 0 : isInclusive ? net - net / (1 + rate / 100) : net * (rate / 100);
@@ -124,9 +145,44 @@ export const InvoiceEditorPage: React.FC = () => {
 		return { subtotal, invDisc, tax, total };
 	}, [items, discountAmount, rules]);
 
+	const reconvertItemsForCurrency = (nextCurrency: string, prevCurrency: string, snapshot: ExchangeRateSnapshot | null) => {
+		const target = normalizeCurrency(nextCurrency);
+		const prev = normalizeCurrency(prevCurrency);
+		if (target === prev) return;
+
+		setItems((current) =>
+			current.map((row) => {
+				const baseAmount = row.sourceUnitPrice != null ? row.sourceUnitPrice : row.unitPrice;
+				const baseCurr = row.sourceCurrency ? normalizeCurrency(row.sourceCurrency) : prev;
+				const { converted, rate } = convertCurrency(baseAmount, baseCurr, target, snapshot);
+				return {
+					...row,
+					unitPrice: converted,
+					sourceCurrency: row.sourceCurrency ? baseCurr : prev,
+					sourceUnitPrice: row.sourceUnitPrice != null ? row.sourceUnitPrice : row.unitPrice,
+					exchangeRateApplied: rate,
+				};
+			}),
+		);
+
+		if (discountAmount > 0) {
+			const { converted } = convertCurrency(discountAmount, prev, target, snapshot);
+			setDiscountAmount(converted);
+		}
+	};
+
+	const handleInvoiceCurrencyChange = (nextCurrency: string) => {
+		const normalized = normalizeCurrency(nextCurrency);
+		const prev = invoiceCurrency;
+		setInvoiceCurrency(normalized);
+		reconvertItemsForCurrency(normalized, prev, rateSnapshot);
+	};
+
 	const handleProductPick = (rowIdx: number, prodId: string) => {
 		const prod = products.find((p) => p.id === prodId);
 		if (!prod) return;
+		const prodCurrency = normalizeCurrency(prod.currency);
+		const { converted, rate } = convertCurrency(prod.basePrice, prodCurrency, invoiceCurrency, rateSnapshot);
 		setItems((prev) =>
 			prev.map((row, i) =>
 				i === rowIdx
@@ -137,7 +193,10 @@ export const InvoiceEditorPage: React.FC = () => {
 							productName: prod.name,
 							description: prod.description || "",
 							unitOfMeasurement: prod.unitOfMeasurement,
-							unitPrice: prod.basePrice,
+							unitPrice: converted,
+							sourceCurrency: prodCurrency,
+							sourceUnitPrice: prod.basePrice,
+							exchangeRateApplied: rate,
 							taxRate: prod.defaultTaxRate ?? rules?.financials.defaultTaxRate ?? 0,
 						}
 					: row,
@@ -160,6 +219,7 @@ export const InvoiceEditorPage: React.FC = () => {
 				manualInvoiceNumber: rules?.numbering.allowManualOverride && manualNumber ? manualNumber : null,
 				issueDate,
 				dueDate: dueDate || null,
+				currency: invoiceCurrency,
 				discountAmount,
 				notes: notes || null,
 				terms: terms || null,
@@ -182,7 +242,8 @@ export const InvoiceEditorPage: React.FC = () => {
 		}
 	};
 
-	const currency = rules?.financials.currency || "USD";
+	const currency = invoiceCurrency || rules?.financials.currency || "USD";
+	const priceStep = getCurrencyDecimals(currency) === 0 ? "1" : "0.01";
 	const liveInvoiceNumber =
 		existingNumber ||
 		(rules?.numbering.allowManualOverride && manualNumber
@@ -204,10 +265,25 @@ export const InvoiceEditorPage: React.FC = () => {
 					</div>
 				</div>
 
-				<Button type="submit" loading={saving}>
+				<Button type="submit" loading={saving} disabled={!isEdit && !loadingDeps && templates.length === 0}>
 					<Save className="h-4 w-4" /> {isEdit ? "Update Invoice" : "Generate Invoice"}
 				</Button>
 			</div>
+
+			{!isEdit && !loadingDeps && templates.length === 0 && (
+				<Card className="p-5 border-amber-200 bg-amber-50/70 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+					<div>
+						<h2 className="text-sm font-bold text-amber-900">Master Invoice Template Required</h2>
+						<p className="text-xs text-amber-800 mt-0.5">
+							You don&apos;t have any Master Invoice Templates yet. Create a template first to define your paper size, layout, numbering rule, and
+							tax/discount settings.
+						</p>
+					</div>
+					<Button type="button" onClick={() => navigate("/templates/new")}>
+						<Plus className="h-4 w-4" /> Create Template
+					</Button>
+				</Card>
+			)}
 
 			<div className="grid grid-cols-1 xl:grid-cols-12 gap-6">
 				{/* Left: Form */}
@@ -223,6 +299,10 @@ export const InvoiceEditorPage: React.FC = () => {
 									const nextTpl = templates.find((t) => t.id === e.target.value);
 									setTemplateId(e.target.value);
 									if (nextTpl) {
+										const nextCurr = normalizeCurrency(nextTpl.rules.financials.currency, currency);
+										if (!isEdit && nextCurr !== invoiceCurrency) {
+											handleInvoiceCurrencyChange(nextCurr);
+										}
 										setNotes(nextTpl.rules.defaults.notes || "");
 										setTerms(nextTpl.rules.defaults.terms || "");
 									}
@@ -247,6 +327,14 @@ export const InvoiceEditorPage: React.FC = () => {
 
 							<Input label="Issue Date" type="date" required value={issueDate} onChange={(e) => setIssueDate(e.target.value)} />
 							<Input label="Due Date" type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} />
+
+							<Select label="Invoice Currency" value={invoiceCurrency} onChange={(e) => handleInvoiceCurrencyChange(e.target.value)}>
+								{currencies.map((c) => (
+									<option key={c.code} value={c.code}>
+										{c.code} — {c.name} ({c.symbol})
+									</option>
+								))}
+							</Select>
 						</div>
 
 						{rules?.numbering.allowManualOverride ? (
@@ -328,7 +416,7 @@ export const InvoiceEditorPage: React.FC = () => {
 												<option value="">Custom item...</option>
 												{products.map((p) => (
 													<option key={p.id} value={p.id}>
-														{p.productCode} — {p.name} ({p.currency} {p.basePrice})
+														{p.productCode} — {p.name} ({formatCurrencyCode(p.basePrice, p.currency)})
 													</option>
 												))}
 											</Select>
@@ -374,18 +462,33 @@ export const InvoiceEditorPage: React.FC = () => {
 										<Input
 											label={`Unit Price (${currency})`}
 											type="number"
-											step="0.01"
+											step={priceStep}
 											min="0"
 											required
 											value={item.unitPrice}
-											onChange={(e) => setItems(items.map((r, i) => (i === idx ? { ...r, unitPrice: Number(e.target.value) } : r)))}
+											onChange={(e) =>
+												setItems(
+													items.map((r, i) =>
+														i === idx
+															? {
+																	...r,
+																	unitPrice: Number(e.target.value),
+																	sourceCurrency: currency,
+																	sourceUnitPrice: Number(e.target.value),
+																	exchangeRateApplied: 1,
+																}
+															: r,
+													),
+												)
+											}
 										/>
 										{rules?.financials.allowItemDiscount !== false && (
 											<Input
-												label="Discount"
+												label="Discount %"
 												type="number"
 												step="0.01"
 												min="0"
+												max="100"
 												value={item.discountAmount}
 												onChange={(e) => setItems(items.map((r, i) => (i === idx ? { ...r, discountAmount: Number(e.target.value) } : r)))}
 											/>
@@ -409,9 +512,10 @@ export const InvoiceEditorPage: React.FC = () => {
 						{/* Totals Summary */}
 						<div className="pt-3 border-t border-[#DBEAFE] flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4">
 							{rules?.financials.allowInvoiceDiscount !== false ? (
-								<div className="w-44">
+								<div className="w-48">
 									<Input
 										label={`Invoice Discount (${currency})`}
+										hint={`Flat ${currency} off subtotal`}
 										type="number"
 										step="0.01"
 										min="0"
@@ -426,29 +530,21 @@ export const InvoiceEditorPage: React.FC = () => {
 							<div className="w-full sm:w-64 space-y-1 text-sm">
 								<div className="flex justify-between text-slate-600">
 									<span>Subtotal</span>
-									<span>
-										{currency} {totals.subtotal.toFixed(2)}
-									</span>
+									<span>{formatCurrencyCode(totals.subtotal, currency)}</span>
 								</div>
 								{totals.invDisc > 0 && (
 									<div className="flex justify-between text-rose-600">
 										<span>Discount</span>
-										<span>
-											-{currency} {totals.invDisc.toFixed(2)}
-										</span>
+										<span>-{formatCurrencyCode(totals.invDisc, currency)}</span>
 									</div>
 								)}
 								<div className="flex justify-between text-slate-600">
 									<span>Tax ({rules?.financials.taxMode || "exclusive"})</span>
-									<span>
-										{currency} {totals.tax.toFixed(2)}
-									</span>
+									<span>{formatCurrencyCode(totals.tax, currency)}</span>
 								</div>
 								<div className="flex justify-between font-extrabold text-base text-[#172554] pt-1.5 border-t border-[#93C5FD]">
 									<span>Total</span>
-									<span>
-										{currency} {totals.total.toFixed(2)}
-									</span>
+									<span>{formatCurrencyCode(totals.total, currency)}</span>
 								</div>
 							</div>
 						</div>
@@ -515,7 +611,8 @@ export const InvoiceEditorPage: React.FC = () => {
 								customFields,
 								items: items.map((i) => {
 									const gross = i.quantity * i.unitPrice;
-									const itemDisc = rules?.financials.allowItemDiscount !== false ? Math.min(gross, Math.max(0, i.discountAmount)) : 0;
+									const itemDiscPct = rules?.financials.allowItemDiscount !== false ? Math.min(100, Math.max(0, i.discountAmount)) : 0;
+									const itemDisc = gross * (itemDiscPct / 100);
 									const net = Math.max(0, gross - itemDisc);
 									const rate = rules?.financials.enableTax !== false ? Math.max(0, i.taxRate) : 0;
 									const lineTotal = rate > 0 && rules?.financials.taxMode !== "inclusive" ? net + net * (rate / 100) : net;
@@ -526,6 +623,8 @@ export const InvoiceEditorPage: React.FC = () => {
 										uom: i.unitOfMeasurement,
 										qty: i.quantity,
 										unitPrice: i.unitPrice,
+										discount: itemDiscPct,
+										taxRate: rate,
 										total: lineTotal,
 									};
 								}),

@@ -53,6 +53,7 @@ export interface UserProfile {
 	companyEmail?: string | null;
 	companyTaxId?: string | null;
 	companyLogoUrl?: string | null;
+	defaultCurrency?: string;
 	email: string;
 	emailConfirmed: boolean;
 	isActive: boolean;
@@ -314,6 +315,32 @@ export interface TemplateListResponse {
 	maxTemplates: number;
 }
 
+export interface CurrencyInfo {
+	code: string;
+	name: string;
+	symbol: string;
+	decimalPlaces: number;
+	locale: string;
+}
+
+export interface ExchangeRateSnapshot {
+	baseCurrency: string;
+	rates: Record<string, number>;
+	fetchedAtUtc: string;
+	provider: string;
+	isFallback: boolean;
+}
+
+export interface CurrencyConversion {
+	fromCurrency: string;
+	toCurrency: string;
+	originalAmount: number;
+	convertedAmount: number;
+	exchangeRate: number;
+	ratesFetchedAtUtc: string;
+	isFallback: boolean;
+}
+
 export interface InvoiceItemPayload {
 	productId?: string | null;
 	productCode: string;
@@ -324,6 +351,9 @@ export interface InvoiceItemPayload {
 	unitPrice: number;
 	discountAmount: number;
 	taxRate: number;
+	sourceCurrency?: string | null;
+	sourceUnitPrice?: number | null;
+	exchangeRateApplied?: number | null;
 }
 
 export interface InvoiceFormPayload {
@@ -332,6 +362,7 @@ export interface InvoiceFormPayload {
 	manualInvoiceNumber?: string | null;
 	issueDate: string;
 	dueDate?: string | null;
+	currency?: string | null;
 	discountAmount: number;
 	notes?: string | null;
 	terms?: string | null;
@@ -351,6 +382,7 @@ export interface InvoiceSummary {
 	issueDate: string;
 	dueDate: string;
 	currency: string;
+	exchangeRateTimestampUtc?: string | null;
 	subtotal: number;
 	discountAmount: number;
 	taxAmount: number;
@@ -379,6 +411,7 @@ export interface InvoiceDetail {
 	issueDate: string;
 	dueDate: string;
 	currency: string;
+	exchangeRateTimestampUtc?: string | null;
 	subtotal: number;
 	discountAmount: number;
 	taxAmount: number;
@@ -398,6 +431,13 @@ export interface InvoiceDetail {
 	updatedAt: string;
 }
 
+export interface CurrencyBreakdown {
+	currency: string;
+	invoiceCount: number;
+	nativeTotalBilled: number;
+	convertedTotalBilled: number;
+}
+
 export interface DashboardSummary {
 	totalRevenuePaid: number;
 	totalBilled: number;
@@ -415,6 +455,9 @@ export interface DashboardSummary {
 	templatesUsed: number;
 	maxTemplates: number;
 	primaryCurrency: string;
+	exchangeRatesUpdatedAtUtc?: string | null;
+	usedFallbackRates?: boolean;
+	currencyBreakdown?: CurrencyBreakdown[] | null;
 }
 
 export interface MonthlyRevenuePoint {

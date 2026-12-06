@@ -6,7 +6,8 @@ import { useToast } from "../../contexts/ToastContext";
 import type { Product, ProductFormPayload, SortDirection } from "../../types/api";
 import { DataTable, type DataTableColumn } from "../../components/ui/DataTable";
 import { DynamicKeyValueEditor } from "../../components/ui/DynamicKeyValueEditor";
-import { Badge, Button, EmptyState, Input, Modal, Textarea } from "../../components/ui/Primitives";
+import { Badge, Button, EmptyState, Input, Modal, Select, Textarea } from "../../components/ui/Primitives";
+import { DEFAULT_CURRENCIES, formatCurrencyCode } from "../../utils/currency";
 
 const emptyForm: ProductFormPayload = {
 	productCode: "",
@@ -29,7 +30,6 @@ export const ProductsPage: React.FC = () => {
 
 	const [search, setSearch] = useState("");
 	const [debouncedSearch, setDebouncedSearch] = useState("");
-	const [uomFilter, setUomFilter] = useState("");
 	const [pageNumber, setPageNumber] = useState(1);
 	const [pageSize, setPageSize] = useState(10);
 	const [sortBy, setSortBy] = useState("createdAt");
@@ -56,7 +56,6 @@ export const ProductsPage: React.FC = () => {
 				pageNumber,
 				pageSize,
 				search: debouncedSearch || undefined,
-				unitOfMeasurement: uomFilter || undefined,
 				sortBy,
 				sortDirection,
 			});
@@ -67,7 +66,7 @@ export const ProductsPage: React.FC = () => {
 		} finally {
 			setLoading(false);
 		}
-	}, [pageNumber, pageSize, debouncedSearch, uomFilter, sortBy, sortDirection]);
+	}, [pageNumber, pageSize, debouncedSearch, sortBy, sortDirection]);
 
 	useEffect(() => {
 		load();
@@ -149,17 +148,6 @@ export const ProductsPage: React.FC = () => {
 				<div>
 					<p className="font-semibold text-[#172554]">{p.name}</p>
 					{p.description && <p className="text-xs text-slate-500 max-w-xs truncate">{p.description}</p>}
-					{Object.keys(p.otherInformation ?? {}).length > 0 && (
-						<div className="flex flex-wrap gap-1 mt-1">
-							{Object.entries(p.otherInformation)
-								.slice(0, 2)
-								.map(([k, v]) => (
-									<Badge key={k} variant="blue" className="text-[10px]">
-										{k}: {v}
-									</Badge>
-								))}
-						</div>
-					)}
 				</div>
 			),
 		},
@@ -172,23 +160,42 @@ export const ProductsPage: React.FC = () => {
 			key: "productionCost",
 			header: "Prod. Cost",
 			align: "right",
-			render: (p) => (p.productionCost !== null && p.productionCost !== undefined ? `${p.currency} ${p.productionCost.toFixed(2)}` : "—"),
+			render: (p) => (p.productionCost !== null && p.productionCost !== undefined ? formatCurrencyCode(p.productionCost, p.currency) : "—"),
 		},
 		{
 			key: "basePrice",
 			header: "Base Price",
 			align: "right",
-			render: (p) => (
-				<span className="font-bold text-[#172554]">
-					{p.currency} {p.basePrice.toFixed(2)}
-				</span>
-			),
+			render: (p) => <span className="font-bold text-[#172554]">{formatCurrencyCode(p.basePrice, p.currency)}</span>,
 		},
 		{
 			key: "defaultTaxRate",
 			header: "Tax %",
 			align: "right",
 			render: (p) => `${p.defaultTaxRate ?? 0}%`,
+		},
+		{
+			key: "otherInformation",
+			header: "Additional Info",
+			sortable: false,
+			render: (p) => {
+				const entries = Object.entries(p.otherInformation ?? {});
+				if (entries.length === 0) return <span className="text-slate-400">—</span>;
+				return (
+					<div className="flex flex-wrap gap-1 max-w-[180px]">
+						{entries.slice(0, 2).map(([k, v]) => (
+							<Badge key={k} variant="blue" className="text-[10px]">
+								{k}: {v}
+							</Badge>
+						))}
+						{entries.length > 2 && (
+							<Badge variant="slate" className="text-[10px]">
+								+{entries.length - 2} more
+							</Badge>
+						)}
+					</div>
+				);
+			},
 		},
 		{
 			key: "createdAt",
@@ -241,19 +248,6 @@ export const ProductsPage: React.FC = () => {
 				search={search}
 				onSearchChange={setSearch}
 				searchPlaceholder="Search by Product ID, name, description, UoM..."
-				filters={
-					<input
-						type="text"
-						value={uomFilter}
-						onChange={(e) => {
-							setUomFilter(e.target.value);
-							setPageNumber(1);
-						}}
-						placeholder="Filter UoM (e.g. pcs, hr)"
-						aria-label="Filter by Unit of Measurement"
-						className="rounded-xl border border-[#BFDBFE] bg-white px-3 py-2 text-xs font-medium text-[#172554] w-44"
-					/>
-				}
 				sortBy={sortBy}
 				sortDirection={sortDirection}
 				onSortChange={handleSort}
@@ -290,6 +284,7 @@ export const ProductsPage: React.FC = () => {
 					<div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
 						<Input
 							label="Product ID"
+							hint="Unique SKU or code used on invoice line items"
 							required
 							placeholder="PROD-001"
 							value={form.productCode}
@@ -304,19 +299,22 @@ export const ProductsPage: React.FC = () => {
 						/>
 						<Input
 							label="Unit of Measurement (UoM)"
+							hint="How this item is billed (e.g. pcs, hr, box)"
 							required
 							placeholder="pcs, hr, kg, box, month"
 							value={form.unitOfMeasurement}
 							onChange={(e) => setForm({ ...form, unitOfMeasurement: e.target.value })}
 						/>
-						<Input
-							label="Currency"
-							placeholder="USD, IDR, EUR"
-							value={form.currency || "USD"}
-							onChange={(e) => setForm({ ...form, currency: e.target.value.toUpperCase() })}
-						/>
+						<Select label="Currency" value={form.currency || "USD"} onChange={(e) => setForm({ ...form, currency: e.target.value.toUpperCase() })}>
+							{DEFAULT_CURRENCIES.map((c) => (
+								<option key={c.code} value={c.code}>
+									{c.code} — {c.name} ({c.symbol})
+								</option>
+							))}
+						</Select>
 						<Input
 							label="Base Price"
+							hint="Default selling price per unit"
 							type="number"
 							step="0.01"
 							min="0"
@@ -326,6 +324,7 @@ export const ProductsPage: React.FC = () => {
 						/>
 						<Input
 							label="Production Cost (Optional)"
+							hint="Internal cost used to estimate gross profit on Dashboard"
 							type="number"
 							step="0.01"
 							min="0"
@@ -334,6 +333,7 @@ export const ProductsPage: React.FC = () => {
 						/>
 						<Input
 							label="Default Tax Rate %"
+							hint="Pre-filled tax percentage when picked on an invoice"
 							type="number"
 							step="0.01"
 							min="0"

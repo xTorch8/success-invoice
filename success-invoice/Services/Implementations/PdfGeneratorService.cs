@@ -3,6 +3,7 @@ using System.Text.Json;
 using QuestPDF.Fluent;
 using QuestPDF.Helpers;
 using QuestPDF.Infrastructure;
+using SuccessInvoice.Domain.Constants;
 using SuccessInvoice.Domain.Entities;
 
 namespace SuccessInvoice.Services.Interfaces;
@@ -23,6 +24,12 @@ public sealed class PdfGeneratorService : IPdfGeneratorService
         QuestPDF.Settings.License = LicenseType.Community;
         QuestPDF.Settings.ThrowOnMissingTextGlyphs = false;
     }
+
+    private static readonly HashSet<string> TextFlowTypes = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "dynamic_field", "custom_text", "customer_info", "company_info",
+        "invoice_meta", "notes_terms", "custom_fields", "payment_info"
+    };
 
     private static readonly HashSet<string> ShapeTypes = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -99,12 +106,16 @@ public sealed class PdfGeneratorService : IPdfGeneratorService
                         var w = Math.Clamp((float)el.WidthMm, 1f, Math.Max(1f, widthMm - x));
                         var h = Math.Clamp((float)el.HeightMm, 1f, Math.Max(1f, heightMm - y));
 
-                        layers.Layer()
+                        var layerBox = layers.Layer()
                             .PaddingLeft(x, Unit.Millimetre)
                             .PaddingTop(y, Unit.Millimetre)
-                            .Width(w, Unit.Millimetre)
-                            .Height(h, Unit.Millimetre)
-                            .Element(box =>
+                            .Width(w, Unit.Millimetre);
+
+                        layerBox = TextFlowTypes.Contains(el.Type)
+                            ? layerBox.MinHeight(h, Unit.Millimetre)
+                            : layerBox.Height(h, Unit.Millimetre);
+
+                        layerBox.Element(box =>
                             {
                                 var target = Math.Abs(el.RotationDeg) > 0.1f ? box.Rotate(el.RotationDeg) : box;
                                 RenderPositionedElement(
@@ -553,10 +564,10 @@ public sealed class PdfGeneratorService : IPdfGeneratorService
                         "description" => item.DescriptionSnapshot ?? "-",
                         "uom" => item.UnitOfMeasurementSnapshot,
                         "qty" => $"{item.Quantity:0.##}",
-                        "unitPrice" => $"{invoice.Currency} {item.UnitPrice:N2}",
-                        "discount" => item.DiscountAmount > 0 ? $"-{invoice.Currency} {item.DiscountAmount:N2}" : "-",
+                        "unitPrice" => CurrencyCatalog.FormatAmount(item.UnitPrice, invoice.Currency),
+                        "discount" => item.DiscountAmount > 0 ? $"{item.DiscountAmount:0.##}%" : "-",
                         "taxRate" => $"{item.TaxRate:0.##}%",
-                        "total" => $"{invoice.Currency} {item.LineTotal:N2}",
+                        "total" => CurrencyCatalog.FormatAmount(item.LineTotal, invoice.Currency),
                         _ => string.Empty
                     };
 
@@ -663,15 +674,15 @@ public sealed class PdfGeneratorService : IPdfGeneratorService
         container.Column(c =>
         {
             c.Spacing(2.5f);
-            c.Item().Row(r => { r.RelativeItem().Text("Subtotal").FontSize(8.5f); r.AutoItem().Text($"{invoice.Currency} {invoice.Subtotal:N2}").FontSize(8.5f); });
+            c.Item().Row(r => { r.RelativeItem().Text("Subtotal").FontSize(8.5f); r.AutoItem().Text(CurrencyCatalog.FormatAmount(invoice.Subtotal, invoice.Currency)).FontSize(8.5f); });
             if (invoice.DiscountAmount > 0)
-                c.Item().Row(r => { r.RelativeItem().Text("Discount").FontSize(8.5f).FontColor("#E11D48"); r.AutoItem().Text($"-{invoice.Currency} {invoice.DiscountAmount:N2}").FontSize(8.5f).FontColor("#E11D48"); });
-            c.Item().Row(r => { r.RelativeItem().Text("Tax").FontSize(8.5f); r.AutoItem().Text($"{invoice.Currency} {invoice.TaxAmount:N2}").FontSize(8.5f); });
+                c.Item().Row(r => { r.RelativeItem().Text("Discount").FontSize(8.5f).FontColor("#E11D48"); r.AutoItem().Text($"-{CurrencyCatalog.FormatAmount(invoice.DiscountAmount, invoice.Currency)}").FontSize(8.5f).FontColor("#E11D48"); });
+            c.Item().Row(r => { r.RelativeItem().Text("Tax").FontSize(8.5f); r.AutoItem().Text(CurrencyCatalog.FormatAmount(invoice.TaxAmount, invoice.Currency)).FontSize(8.5f); });
             c.Item().LineHorizontal(0.75f).LineColor(accentColor);
             c.Item().Row(r =>
             {
                 r.RelativeItem().Text("Total").Bold().FontSize(9.5f).FontColor(primaryColor);
-                r.AutoItem().Text($"{invoice.Currency} {invoice.TotalAmount:N2}").Bold().FontSize(9.5f).FontColor(primaryColor);
+                r.AutoItem().Text(CurrencyCatalog.FormatAmount(invoice.TotalAmount, invoice.Currency)).Bold().FontSize(9.5f).FontColor(primaryColor);
             });
         });
     }
@@ -740,38 +751,56 @@ public sealed class PdfGeneratorService : IPdfGeneratorService
         JsonElement customer,
         Dictionary<string, string> customFields)
     {
-        var output = text
-            .Replace("{{invoice.number}}", invoice.InvoiceNumber)
-            .Replace("{{invoice.issueDate}}", invoice.IssueDate.ToString("yyyy-MM-dd"))
-            .Replace("{{invoice.dueDate}}", invoice.DueDate.ToString("yyyy-MM-dd"))
-            .Replace("{{invoice.status}}", invoice.Status.ToString())
-            .Replace("{{invoice.subtotal}}", $"{invoice.Currency} {invoice.Subtotal:N2}")
-            .Replace("{{invoice.discount}}", $"{invoice.Currency} {invoice.DiscountAmount:N2}")
-            .Replace("{{invoice.tax}}", $"{invoice.Currency} {invoice.TaxAmount:N2}")
-            .Replace("{{invoice.total}}", $"{invoice.Currency} {invoice.TotalAmount:N2}")
-            .Replace("{{company.name}}", owner.CompanyName ?? owner.FullName)
-            .Replace("{{company.address}}", owner.CompanyAddress ?? string.Empty)
-            .Replace("{{company.phone}}", owner.CompanyPhone ?? string.Empty)
-            .Replace("{{company.email}}", owner.CompanyEmail ?? owner.Email ?? string.Empty)
-            .Replace("{{company.taxId}}", owner.CompanyTaxId ?? string.Empty)
-            .Replace("{{customer.fullName}}", GetString(customer, "fullName", ""))
-            .Replace("{{customer.customerCode}}", GetString(customer, "customerCode", ""))
-            .Replace("{{customer.email}}", GetString(customer, "email", ""))
-            .Replace("{{customer.phoneNumber}}", GetString(customer, "phoneNumber", ""))
-            .Replace("{{customer.address}}", GetString(customer, "address", ""))
-            .Replace("{{customer.taxId}}", GetString(customer, "taxId", ""));
+        if (string.IsNullOrEmpty(text)) return string.Empty;
+
+        var customerFullName = GetString(customer, "fullName", "");
+        var customerCode = GetString(customer, "customerCode", "");
+        var customerEmail = GetString(customer, "email", "");
+        var customerPhone = GetString(customer, "phoneNumber", "");
+        var customerAddress = GetString(customer, "address", "");
+        var customerTaxId = GetString(customer, "taxId", "");
+
+        var replacements = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["invoice.number"] = invoice.InvoiceNumber,
+            ["invoice.issueDate"] = invoice.IssueDate.ToString("yyyy-MM-dd"),
+            ["invoice.date"] = invoice.IssueDate.ToString("yyyy-MM-dd"),
+            ["invoice.dueDate"] = invoice.DueDate.ToString("yyyy-MM-dd"),
+            ["invoice.status"] = invoice.Status.ToString(),
+            ["invoice.subtotal"] = CurrencyCatalog.FormatAmount(invoice.Subtotal, invoice.Currency),
+            ["invoice.discount"] = CurrencyCatalog.FormatAmount(invoice.DiscountAmount, invoice.Currency),
+            ["invoice.tax"] = CurrencyCatalog.FormatAmount(invoice.TaxAmount, invoice.Currency),
+            ["invoice.total"] = CurrencyCatalog.FormatAmount(invoice.TotalAmount, invoice.Currency),
+            ["company.name"] = owner.CompanyName ?? owner.FullName,
+            ["company.address"] = owner.CompanyAddress ?? string.Empty,
+            ["company.phone"] = owner.CompanyPhone ?? string.Empty,
+            ["company.email"] = owner.CompanyEmail ?? owner.Email ?? string.Empty,
+            ["company.taxId"] = owner.CompanyTaxId ?? string.Empty,
+            ["customer.fullName"] = customerFullName,
+            ["customer.name"] = customerFullName,
+            ["customer.customerCode"] = customerCode,
+            ["customer.code"] = customerCode,
+            ["customer.email"] = customerEmail,
+            ["customer.phoneNumber"] = customerPhone,
+            ["customer.phone"] = customerPhone,
+            ["customer.address"] = customerAddress,
+            ["customer.taxId"] = customerTaxId
+        };
 
         var otherInfo = TryGetObj(customer, "otherInformation");
         if (otherInfo.ValueKind == JsonValueKind.Object)
         {
             foreach (var prop in otherInfo.EnumerateObject())
-                output = output.Replace($"{{{{customer.other.{prop.Name}}}}}", prop.Value.GetString() ?? string.Empty);
+                replacements[$"customer.other.{prop.Name}"] = prop.Value.GetString() ?? string.Empty;
         }
 
         foreach (var kv in customFields)
-            output = output.Replace($"{{{{custom.{kv.Key}}}}}", kv.Value);
+            replacements[$"custom.{kv.Key}"] = kv.Value;
 
-        return output;
+        return System.Text.RegularExpressions.Regex.Replace(
+            text,
+            @"\{\{\s*([^{}]+?)\s*\}\}",
+            m => replacements.TryGetValue(m.Groups[1].Value.Trim(), out var val) ? val : m.Value);
     }
 
     private static string BuildCanvasBackgroundSvg(
@@ -895,15 +924,27 @@ public sealed class PdfGeneratorService : IPdfGeneratorService
 
     private static JsonElement TryGetObj(JsonElement parent, string propertyName)
     {
-        if (parent.ValueKind == JsonValueKind.Object && parent.TryGetProperty(propertyName, out var child))
+        if (parent.ValueKind != JsonValueKind.Object) return default;
+        if (parent.TryGetProperty(propertyName, out var child))
             return child;
+        foreach (var prop in parent.EnumerateObject())
+        {
+            if (string.Equals(prop.Name, propertyName, StringComparison.OrdinalIgnoreCase))
+                return prop.Value;
+        }
         return default;
     }
 
     private static string GetString(JsonElement obj, string prop, string fallback)
     {
-        if (obj.ValueKind == JsonValueKind.Object && obj.TryGetProperty(prop, out var val) && val.ValueKind == JsonValueKind.String)
+        if (obj.ValueKind != JsonValueKind.Object) return fallback;
+        if (obj.TryGetProperty(prop, out var val) && val.ValueKind == JsonValueKind.String)
             return val.GetString() ?? fallback;
+        foreach (var p in obj.EnumerateObject())
+        {
+            if (string.Equals(p.Name, prop, StringComparison.OrdinalIgnoreCase) && p.Value.ValueKind == JsonValueKind.String)
+                return p.Value.GetString() ?? fallback;
+        }
         return fallback;
     }
 

@@ -27,7 +27,6 @@ export const CustomersPage: React.FC = () => {
 
 	const [search, setSearch] = useState("");
 	const [debouncedSearch, setDebouncedSearch] = useState("");
-	const [hasEmailFilter, setHasEmailFilter] = useState<string>("all");
 	const [pageNumber, setPageNumber] = useState(1);
 	const [pageSize, setPageSize] = useState(10);
 	const [sortBy, setSortBy] = useState("createdAt");
@@ -56,7 +55,6 @@ export const CustomersPage: React.FC = () => {
 				search: debouncedSearch || undefined,
 				sortBy,
 				sortDirection,
-				hasEmail: hasEmailFilter === "all" ? undefined : hasEmailFilter === "yes",
 			});
 			setRows(res.items);
 			setTotalCount(res.total_count);
@@ -65,7 +63,7 @@ export const CustomersPage: React.FC = () => {
 		} finally {
 			setLoading(false);
 		}
-	}, [pageNumber, pageSize, debouncedSearch, sortBy, sortDirection, hasEmailFilter]);
+	}, [pageNumber, pageSize, debouncedSearch, sortBy, sortDirection]);
 
 	useEffect(() => {
 		load();
@@ -141,22 +139,7 @@ export const CustomersPage: React.FC = () => {
 		{
 			key: "fullName",
 			header: "Full Name",
-			render: (c) => (
-				<div>
-					<p className="font-semibold text-[#172554]">{c.fullName}</p>
-					{Object.keys(c.otherInformation).length > 0 && (
-						<div className="flex flex-wrap gap-1 mt-1">
-							{Object.entries(c.otherInformation)
-								.slice(0, 2)
-								.map(([k, v]) => (
-									<Badge key={k} variant="blue" className="text-[10px]">
-										{k}: {v}
-									</Badge>
-								))}
-						</div>
-					)}
-				</div>
-			),
+			render: (c) => <p className="font-semibold text-[#172554]">{c.fullName}</p>,
 		},
 		{ key: "email", header: "Email", render: (c) => c.email || <span className="text-slate-400">—</span> },
 		{ key: "phoneNumber", header: "Phone", render: (c) => c.phoneNumber || <span className="text-slate-400">—</span> },
@@ -164,6 +147,29 @@ export const CustomersPage: React.FC = () => {
 			key: "address",
 			header: "Address",
 			render: (c) => <span className="max-w-[200px] truncate block">{c.address || "—"}</span>,
+		},
+		{
+			key: "otherInformation",
+			header: "Additional Info",
+			sortable: false,
+			render: (c) => {
+				const entries = Object.entries(c.otherInformation ?? {});
+				if (entries.length === 0) return <span className="text-slate-400">—</span>;
+				return (
+					<div className="flex flex-wrap gap-1 max-w-[200px]">
+						{entries.slice(0, 2).map(([k, v]) => (
+							<Badge key={k} variant="blue" className="text-[10px]">
+								{k}: {v}
+							</Badge>
+						))}
+						{entries.length > 2 && (
+							<Badge variant="slate" className="text-[10px]">
+								+{entries.length - 2} more
+							</Badge>
+						)}
+					</div>
+				);
+			},
 		},
 		{
 			key: "createdAt",
@@ -216,21 +222,6 @@ export const CustomersPage: React.FC = () => {
 				search={search}
 				onSearchChange={setSearch}
 				searchPlaceholder="Search by Customer ID, name, email, phone..."
-				filters={
-					<select
-						aria-label="Filter by email"
-						value={hasEmailFilter}
-						onChange={(e) => {
-							setHasEmailFilter(e.target.value);
-							setPageNumber(1);
-						}}
-						className="rounded-xl border border-[#BFDBFE] bg-white px-3 py-2 text-xs font-semibold text-[#172554]"
-					>
-						<option value="all">All Customers</option>
-						<option value="yes">With Email</option>
-						<option value="no">Without Email</option>
-					</select>
-				}
 				sortBy={sortBy}
 				sortDirection={sortDirection}
 				onSortChange={handleSort}
@@ -267,6 +258,7 @@ export const CustomersPage: React.FC = () => {
 					<div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
 						<Input
 							label="Customer ID"
+							hint="Unique code used in invoice numbering ({CUST_CODE})"
 							required
 							placeholder="CUST-001"
 							value={form.customerCode}

@@ -37,6 +37,7 @@ public static class ServiceCollectionExtensions
         services.Configure<CorsSettings>(configuration.GetSection(CorsSettings.SectionName));
         services.Configure<SeedAdminSettings>(configuration.GetSection(SeedAdminSettings.SectionName));
         services.Configure<ObservabilitySettings>(configuration.GetSection(ObservabilitySettings.SectionName));
+        services.Configure<ExchangeRateSettings>(configuration.GetSection(ExchangeRateSettings.SectionName));
 
         services.AddHttpContextAccessor();
         services.AddMemoryCache();
@@ -199,6 +200,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IInvoiceRepository, InvoiceRepository>();
 
         // 10. Domain & Application Services
+        services.AddHttpClient<IExchangeRateService, ExchangeRateService>();
         services.AddSingleton<ITokenService, TokenService>();
         services.AddSingleton<INumberingRuleEngine, NumberingRuleEngine>();
         services.AddSingleton<IPdfGeneratorService, PdfGeneratorService>();

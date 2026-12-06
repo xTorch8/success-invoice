@@ -48,6 +48,7 @@ public sealed class ApplicationDbContext(
             e.Property(x => x.CompanyEmail).HasMaxLength(256);
             e.Property(x => x.CompanyTaxId).HasMaxLength(100);
             e.Property(x => x.CompanyLogoBlobPath).HasMaxLength(500);
+            e.Property(x => x.DefaultCurrency).HasMaxLength(10).HasDefaultValue("USD").IsRequired();
             e.Property(x => x.IsActive).HasDefaultValue(true);
             e.HasIndex(x => x.Email).IsUnique();
             e.HasIndex(x => new { x.IsActive, x.CreatedAt });
@@ -253,6 +254,9 @@ public sealed class ApplicationDbContext(
             e.Property(x => x.UnitOfMeasurementSnapshot).HasMaxLength(50).IsRequired();
             e.Property(x => x.Quantity).HasPrecision(18, 4);
             e.Property(x => x.UnitPrice).HasPrecision(18, 2);
+            e.Property(x => x.SourceCurrency).HasMaxLength(10);
+            e.Property(x => x.SourceUnitPrice).HasPrecision(18, 2);
+            e.Property(x => x.ExchangeRateApplied).HasPrecision(18, 6);
             e.Property(x => x.ProductionCostSnapshot).HasPrecision(18, 2);
             e.Property(x => x.DiscountAmount).HasPrecision(18, 2);
             e.Property(x => x.TaxRate).HasPrecision(5, 2);

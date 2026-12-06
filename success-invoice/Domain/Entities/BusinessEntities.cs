@@ -99,6 +99,7 @@ public sealed class Invoice : BaseAuditableEntity, ITenantEntity
     public DateOnly IssueDate { get; set; }
     public DateOnly DueDate { get; set; }
     public string Currency { get; set; } = "USD";
+    public DateTime? ExchangeRateTimestampUtc { get; set; }
 
     public decimal Subtotal { get; set; }
     public decimal DiscountAmount { get; set; }
@@ -135,6 +136,9 @@ public sealed class InvoiceItem : BaseAuditableEntity
 
     public decimal Quantity { get; set; }
     public decimal UnitPrice { get; set; }
+    public string? SourceCurrency { get; set; }
+    public decimal? SourceUnitPrice { get; set; }
+    public decimal? ExchangeRateApplied { get; set; }
     public decimal? ProductionCostSnapshot { get; set; }
     public decimal DiscountAmount { get; set; }
     public decimal TaxRate { get; set; }

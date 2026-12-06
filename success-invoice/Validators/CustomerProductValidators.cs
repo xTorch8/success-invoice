@@ -33,7 +33,10 @@ public sealed class ProductRequestValidator : AbstractValidator<ProductRequest>
         RuleFor(x => x.ProductionCost).GreaterThanOrEqualTo(0m).When(x => x.ProductionCost.HasValue);
         RuleFor(x => x.BasePrice).GreaterThanOrEqualTo(0m);
         RuleFor(x => x.DefaultTaxRate).InclusiveBetween(0m, 100m).When(x => x.DefaultTaxRate.HasValue);
-        RuleFor(x => x.Currency).MaximumLength(10).When(x => !string.IsNullOrWhiteSpace(x.Currency));
+        RuleFor(x => x.Currency)
+            .Matches("^[A-Za-z]{3}$")
+            .WithMessage("Currency must be a valid 3-letter ISO 4217 code (e.g., USD, IDR, EUR).")
+            .When(x => !string.IsNullOrWhiteSpace(x.Currency));
         RuleFor(x => x.OtherInformation)
             .Must(d => d is null || d.Count <= 30)
             .WithMessage("Other Information cannot exceed 30 dynamic fields.")

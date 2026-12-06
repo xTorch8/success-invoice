@@ -2,6 +2,7 @@ import React, { useRef, useState } from "react";
 import { ArrowDownToLine, ArrowUpToLine, Copy, ImagePlus, Lock, RotateCw, Trash2, Unlock } from "lucide-react";
 import type { CanvasElement, PageMargins, ProductTableColumnConfig, TableLayoutVariant, TemplateLayoutSchema } from "../../types/api";
 import { DEFAULT_PRODUCT_COLUMNS, isClosedShape } from "./templateDefaults";
+import { formatCurrencyCode } from "../../utils/currency";
 
 const PX_PER_MM_BASE = 3.2;
 
@@ -349,10 +350,10 @@ export const FreeformCanvas: React.FC<FreeformCanvasProps> = ({
 			.replace(/\{\{invoice\.issueDate\}\}/g, data.issueDate)
 			.replace(/\{\{invoice\.dueDate\}\}/g, data.dueDate)
 			.replace(/\{\{invoice\.status\}\}/g, data.status)
-			.replace(/\{\{invoice\.subtotal\}\}/g, `${data.currency} ${data.subtotal.toFixed(2)}`)
-			.replace(/\{\{invoice\.discount\}\}/g, `${data.currency} ${data.discount.toFixed(2)}`)
-			.replace(/\{\{invoice\.tax\}\}/g, `${data.currency} ${data.tax.toFixed(2)}`)
-			.replace(/\{\{invoice\.total\}\}/g, `${data.currency} ${data.total.toFixed(2)}`)
+			.replace(/\{\{invoice\.subtotal\}\}/g, formatCurrencyCode(data.subtotal, data.currency))
+			.replace(/\{\{invoice\.discount\}\}/g, formatCurrencyCode(data.discount, data.currency))
+			.replace(/\{\{invoice\.tax\}\}/g, formatCurrencyCode(data.tax, data.currency))
+			.replace(/\{\{invoice\.total\}\}/g, formatCurrencyCode(data.total, data.currency))
 			.replace(/\{\{company\.name\}\}/g, data.companyName)
 			.replace(/\{\{company\.address\}\}/g, data.companyAddress)
 			.replace(/\{\{company\.phone\}\}/g, data.companyPhone)
@@ -764,14 +765,14 @@ export const FreeformCanvas: React.FC<FreeformCanvasProps> = ({
 																	: col.key === "qty"
 																		? String(item.qty)
 																		: col.key === "unitPrice"
-																			? `${data.currency} ${item.unitPrice.toFixed(2)}`
+																			? formatCurrencyCode(item.unitPrice, data.currency)
 																			: col.key === "discount"
 																				? item.discount
-																					? `-${data.currency} ${item.discount.toFixed(2)}`
+																					? `${item.discount}%`
 																					: "-"
 																				: col.key === "taxRate"
 																					? `${item.taxRate ?? 0}%`
-																					: `${data.currency} ${item.total.toFixed(2)}`;
+																					: formatCurrencyCode(item.total, data.currency);
 											return (
 												<td
 													key={col.key}
@@ -849,29 +850,21 @@ export const FreeformCanvas: React.FC<FreeformCanvasProps> = ({
 					>
 						<div className="flex justify-between">
 							<span>Subtotal</span>
-							<span>
-								{data.currency} {data.subtotal.toFixed(2)}
-							</span>
+							<span>{formatCurrencyCode(data.subtotal, data.currency)}</span>
 						</div>
 						{data.discount > 0 && (
 							<div className="flex justify-between text-rose-600">
 								<span>Discount</span>
-								<span>
-									-{data.currency} {data.discount.toFixed(2)}
-								</span>
+								<span>-{formatCurrencyCode(data.discount, data.currency)}</span>
 							</div>
 						)}
 						<div className="flex justify-between">
 							<span>Tax</span>
-							<span>
-								{data.currency} {data.tax.toFixed(2)}
-							</span>
+							<span>{formatCurrencyCode(data.tax, data.currency)}</span>
 						</div>
 						<div className="flex justify-between font-extrabold pt-1 border-t" style={{ color: el.style.fontColor || primary, borderColor: accent }}>
 							<span>Total</span>
-							<span>
-								{data.currency} {data.total.toFixed(2)}
-							</span>
+							<span>{formatCurrencyCode(data.total, data.currency)}</span>
 						</div>
 					</div>
 				);
@@ -965,7 +958,7 @@ export const FreeformCanvas: React.FC<FreeformCanvasProps> = ({
 							className="font-semibold"
 							style={{ color: el.style.fontColor || primary, fontSize: fontSizePx ? `${fontSizePx}px` : `${9.5 * zoom}px` }}
 						>
-							{resolveTokens(String(el.props.token || "{{customer.fullName}}"))}
+							{resolveTokens(String(el.props.token || ""))}
 						</p>
 					</div>
 				);

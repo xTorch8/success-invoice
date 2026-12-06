@@ -1,38 +1,60 @@
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { DollarSign, Clock, AlertCircle, TrendingUp, Users, Package, LayoutTemplate } from "lucide-react";
-import { dashboardApi } from "../../api/endpoints";
-import type { DashboardSummary, MonthlyRevenuePoint, TopEntities } from "../../types/api";
-import { Badge, Card } from "../../components/ui/Primitives";
-
-const formatCurrency = (amount: number, currency = "USD") => new Intl.NumberFormat("en-US", { style: "currency", currency }).format(amount);
+import { DollarSign, Clock, AlertCircle, TrendingUp, Users, Package, LayoutTemplate, RefreshCw } from "lucide-react";
+import { currenciesApi, dashboardApi } from "../../api/endpoints";
+import type { CurrencyInfo, DashboardSummary, MonthlyRevenuePoint, TopEntities } from "../../types/api";
+import { Badge, Button, Card } from "../../components/ui/Primitives";
+import { DEFAULT_CURRENCIES, formatCurrency, formatCurrencyCode } from "../../utils/currency";
 
 export const DashboardPage: React.FC = () => {
 	const [summary, setSummary] = useState<DashboardSummary | null>(null);
 	const [trend, setTrend] = useState<MonthlyRevenuePoint[]>([]);
 	const [top, setTop] = useState<TopEntities | null>(null);
+	const [currencies, setCurrencies] = useState<CurrencyInfo[]>(DEFAULT_CURRENCIES);
 	const [months, setMonths] = useState(6);
+	const [selectedCurrency, setSelectedCurrency] = useState("");
 	const [loading, setLoading] = useState(true);
+	const [refreshingRates, setRefreshingRates] = useState(false);
 
 	useEffect(() => {
-		let active = true;
-		setLoading(true);
-		Promise.all([dashboardApi.getSummary(), dashboardApi.getRevenueTrend(months), dashboardApi.getTopEntities()])
-			.then(([s, t, te]) => {
-				if (!active) return;
+		currenciesApi
+			.list()
+			.then((list) => {
+				if (list.length > 0) setCurrencies(list);
+			})
+			.catch(() => {});
+	}, []);
+
+	const loadDashboard = useCallback(
+		async (forceRefreshRates = false) => {
+			if (forceRefreshRates) setRefreshingRates(true);
+			else setLoading(true);
+
+			const curr = selectedCurrency || undefined;
+			try {
+				const [s, t, te] = await Promise.all([
+					dashboardApi.getSummary({
+						...(curr ? { currency: curr } : {}),
+						...(forceRefreshRates ? { refreshRates: true } : {}),
+					}),
+					dashboardApi.getRevenueTrend(months, curr, forceRefreshRates),
+					dashboardApi.getTopEntities(curr, forceRefreshRates),
+				]);
 				setSummary(s);
 				setTrend(t);
 				setTop(te);
-			})
-			.finally(() => {
-				if (active) setLoading(false);
-			});
+			} finally {
+				setLoading(false);
+				setRefreshingRates(false);
+			}
+		},
+		[months, selectedCurrency],
+	);
 
-		return () => {
-			active = false;
-		};
-	}, [months]);
+	useEffect(() => {
+		loadDashboard(false);
+	}, [loadDashboard]);
 
 	const currency = summary?.primaryCurrency || "USD";
 
@@ -73,6 +95,36 @@ export const DashboardPage: React.FC = () => {
 				<div>
 					<h1 className="text-2xl font-extrabold text-[#172554]">Dashboard</h1>
 					<p className="text-sm text-slate-600 mt-0.5">Real-time financial insights, revenue trends, and invoice performance.</p>
+				</div>
+				<div className="flex flex-wrap items-center gap-2">
+					<label htmlFor="dashboard-currency" className="text-xs font-semibold text-[#172554] whitespace-nowrap">
+						Display Currency
+					</label>
+					<select
+						id="dashboard-currency"
+						aria-label="Display Currency"
+						value={selectedCurrency}
+						onChange={(e) => setSelectedCurrency(e.target.value)}
+						className="rounded-xl border border-[#BFDBFE] bg-white px-3 py-2 text-xs font-semibold text-[#172554] focus:outline-none focus:ring-2 focus:ring-[#93C5FD]"
+					>
+						<option value="">Auto ({currency})</option>
+						{currencies.map((c) => (
+							<option key={c.code} value={c.code}>
+								{c.code} — {c.name}
+							</option>
+						))}
+					</select>
+					<Button
+						type="button"
+						variant="secondary"
+						size="sm"
+						onClick={() => loadDashboard(true)}
+						loading={refreshingRates}
+						title="Refresh live exchange rates"
+						aria-label="Refresh exchange rates"
+					>
+						<RefreshCw className="h-3.5 w-3.5" />
+					</Button>
 				</div>
 			</div>
 
@@ -183,8 +235,8 @@ export const DashboardPage: React.FC = () => {
 							</defs>
 							<CartesianGrid strokeDasharray="3 3" stroke="#DBEAFE" />
 							<XAxis dataKey="month" tick={{ fontSize: 12, fill: "#475569" }} />
-							<YAxis tick={{ fontSize: 12, fill: "#475569" }} />
-							<Tooltip />
+							<YAxis tick={{ fontSize: 12, fill: "#475569" }} tickFormatter={(v) => formatCurrency(Number(v), currency)} width={95} />
+							<Tooltip formatter={(value) => formatCurrency(Number(value), currency)} />
 							<Area type="monotone" dataKey="billedAmount" name="Billed" stroke="#60A5FA" strokeWidth={2} fill="url(#billedFill)" />
 							<Area type="monotone" dataKey="paidAmount" name="Paid" stroke="#2563EB" strokeWidth={2.5} fill="url(#paidFill)" />
 						</AreaChart>

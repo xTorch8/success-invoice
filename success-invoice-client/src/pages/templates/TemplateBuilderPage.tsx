@@ -1,7 +1,8 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { ArrowLeft, Eye, EyeOff, Frame, Grid, Magnet, Plus, Redo2, Ruler, Save, Sliders, Trash2, Undo2, ZoomIn, ZoomOut } from "lucide-react";
 import { templatesApi } from "../../api/endpoints";
+import { DEFAULT_CURRENCIES } from "../../utils/currency";
 import { ApiClientError } from "../../api/client";
 import { useAuth } from "../../contexts/AuthContext";
 import { useToast } from "../../contexts/ToastContext";
@@ -57,6 +58,7 @@ export const TemplateBuilderPage: React.FC = () => {
 	const [rules, setRules] = useState<TemplateRules>(() => createDefaultRules());
 
 	const [selectedIds, setSelectedIds] = useState<string[]>([]);
+	const clipboardRef = useRef<CanvasElement[]>([]);
 	const [zoom, setZoom] = useState(0.85);
 	const [showGrid, setShowGrid] = useState(true);
 	const [snapToGrid, setSnapToGrid] = useState(true);
@@ -262,6 +264,44 @@ export const TemplateBuilderPage: React.FC = () => {
 				return;
 			}
 
+			// Copy / Paste selected canvas elements (Ctrl+C / Ctrl+V)
+			if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "c" && selectedIds.length > 0) {
+				e.preventDefault();
+				const selectedSet = new Set(selectedIds);
+				clipboardRef.current = layout.elements
+					.filter((el) => selectedSet.has(el.id))
+					.map((el) => ({
+						...el,
+						style: { ...el.style },
+						props: JSON.parse(JSON.stringify(el.props)) as Record<string, unknown>,
+					}));
+				return;
+			}
+			if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "v" && clipboardRef.current.length > 0) {
+				e.preventDefault();
+				const baseZ = Math.max(0, ...layout.elements.map((x) => x.zIndex));
+				const pasted = clipboardRef.current.map((el, idx) => ({
+					...el,
+					id: `el_${Date.now().toString(36)}_${idx}_${Math.random().toString(36).slice(2, 5)}`,
+					label: el.label.endsWith("(Copy)") ? el.label : `${el.label} (Copy)`,
+					xMm: Math.min(Math.max(0, dims.widthMm - el.widthMm), el.xMm + 6),
+					yMm: Math.min(Math.max(0, dims.heightMm - el.heightMm), el.yMm + 6),
+					locked: false,
+					zIndex: baseZ + idx + 1,
+					style: { ...el.style },
+					props: JSON.parse(JSON.stringify(el.props)) as Record<string, unknown>,
+				}));
+				// Offset clipboard so repeated Ctrl+V cascades neatly
+				clipboardRef.current = pasted.map((el) => ({
+					...el,
+					style: { ...el.style },
+					props: JSON.parse(JSON.stringify(el.props)) as Record<string, unknown>,
+				}));
+				commitLayout((prev) => ({ ...prev, elements: [...prev.elements, ...pasted] }));
+				setSelectedIds(pasted.map((p) => p.id));
+				return;
+			}
+
 			if (selectedIds.length === 0) return;
 
 			if (e.key === "Delete" || e.key === "Backspace") {
@@ -300,7 +340,19 @@ export const TemplateBuilderPage: React.FC = () => {
 
 		window.addEventListener("keydown", handleKeyDown);
 		return () => window.removeEventListener("keydown", handleKeyDown);
-	}, [tab, selectedIds, selectedEl, dims.widthMm, dims.heightMm, undo, redo, removeSelectedElements, duplicateElement, commitLayout]);
+	}, [
+		tab,
+		selectedIds,
+		selectedEl,
+		layout.elements,
+		dims.widthMm,
+		dims.heightMm,
+		undo,
+		redo,
+		removeSelectedElements,
+		duplicateElement,
+		commitLayout,
+	]);
 
 	const handleApplyStarter = (kind: "blank" | "modern" | "executive" | "sidebar") => {
 		if (layout.elements.length > 0 && !window.confirm("Replace current canvas elements with this layout?")) {
@@ -634,6 +686,7 @@ export const TemplateBuilderPage: React.FC = () => {
 
 							<Input
 								label="Numbering Pattern"
+								hint="Must include at least one dynamic token like {SEQ:4} or {RAND:4} (unless manual override is enabled)."
 								required
 								value={rules.numbering.pattern}
 								onChange={(e) => setRules({ ...rules, numbering: { ...rules.numbering, pattern: e.target.value } })}
@@ -665,6 +718,7 @@ export const TemplateBuilderPage: React.FC = () => {
 							<div className="grid grid-cols-3 gap-3">
 								<Input
 									label="Start Seq"
+									hint="First counter value (e.g. 1 → 0001)"
 									type="number"
 									min={1}
 									value={rules.numbering.sequenceStart}
@@ -677,6 +731,7 @@ export const TemplateBuilderPage: React.FC = () => {
 								/>
 								<Input
 									label="Step"
+									hint="Increment per invoice (usually 1)"
 									type="number"
 									min={1}
 									value={rules.numbering.sequenceStep}
@@ -689,6 +744,7 @@ export const TemplateBuilderPage: React.FC = () => {
 								/>
 								<Select
 									label="Reset Sequence"
+									hint="When counter resets back to Start Seq"
 									value={rules.numbering.resetFrequency}
 									onChange={(e) =>
 										setRules({
@@ -704,27 +760,45 @@ export const TemplateBuilderPage: React.FC = () => {
 								</Select>
 							</div>
 
-							<label className="flex items-center gap-2 text-xs font-semibold text-[#172554]">
+							<label className="flex items-start gap-2 text-xs font-semibold text-[#172554]">
 								<input
 									type="checkbox"
+									className="mt-0.5"
 									checked={rules.numbering.allowManualOverride}
 									onChange={(e) => setRules({ ...rules, numbering: { ...rules.numbering, allowManualOverride: e.target.checked } })}
 								/>
-								Allow manual invoice number override on individual invoices
+								<span>
+									Allow manual invoice number override on individual invoices
+									<span className="block text-[11px] font-normal text-slate-500">
+										Lets you type a custom invoice number instead of using the auto-generated pattern.
+									</span>
+								</span>
 							</label>
 						</Card>
 
 						<Card className="p-6 space-y-4">
-							<h2 className="text-base font-bold text-[#172554]">Financial & Validation Rules</h2>
+							<div>
+								<h2 className="text-base font-bold text-[#172554]">Financial & Validation Rules</h2>
+								<p className="text-xs text-slate-500 mt-0.5">
+									Controls currency, due dates, tax calculation, discounts, and required fields for invoices using this template.
+								</p>
+							</div>
 
 							<div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-								<Input
-									label="Currency"
+								<Select
+									label="Default Currency"
 									value={rules.financials.currency}
 									onChange={(e) => setRules({ ...rules, financials: { ...rules.financials, currency: e.target.value.toUpperCase() } })}
-								/>
+								>
+									{DEFAULT_CURRENCIES.map((c) => (
+										<option key={c.code} value={c.code}>
+											{c.code} — {c.name} ({c.symbol})
+										</option>
+									))}
+								</Select>
 								<Input
 									label="Due Days"
+									hint="Default days after Issue Date"
 									type="number"
 									min={0}
 									value={rules.financials.defaultDueDays}
@@ -732,6 +806,7 @@ export const TemplateBuilderPage: React.FC = () => {
 								/>
 								<Input
 									label="Default Tax %"
+									hint="Pre-filled tax rate on new items"
 									type="number"
 									min={0}
 									max={100}
@@ -740,6 +815,7 @@ export const TemplateBuilderPage: React.FC = () => {
 								/>
 								<Select
 									label="Tax Mode"
+									hint="Exclusive adds tax on top; Inclusive extracts tax from price"
 									value={rules.financials.taxMode}
 									onChange={(e) =>
 										setRules({
@@ -748,47 +824,64 @@ export const TemplateBuilderPage: React.FC = () => {
 										})
 									}
 								>
-									<option value="exclusive">Exclusive</option>
-									<option value="inclusive">Inclusive</option>
+									<option value="exclusive">Exclusive (added on top)</option>
+									<option value="inclusive">Inclusive (included in price)</option>
 								</Select>
 							</div>
 
-							<div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs font-semibold text-[#172554]">
-								<label className="flex items-center gap-2">
+							<div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs font-semibold text-[#172554]">
+								<label className="flex items-start gap-2">
 									<input
 										type="checkbox"
+										className="mt-0.5"
 										checked={rules.financials.enableTax}
 										onChange={(e) => setRules({ ...rules, financials: { ...rules.financials, enableTax: e.target.checked } })}
 									/>
-									Enable tax calculations
+									<span>
+										Enable tax calculations
+										<span className="block text-[11px] font-normal text-slate-500">Show Tax % on line items and calculate tax totals.</span>
+									</span>
 								</label>
-								<label className="flex items-center gap-2">
+								<label className="flex items-start gap-2">
 									<input
 										type="checkbox"
+										className="mt-0.5"
 										checked={rules.financials.allowItemDiscount}
 										onChange={(e) => setRules({ ...rules, financials: { ...rules.financials, allowItemDiscount: e.target.checked } })}
 									/>
-									Allow item-level discount
+									<span>
+										Allow item-level discount
+										<span className="block text-[11px] font-normal text-slate-500">Allow percentage (%) discounts per line item.</span>
+									</span>
 								</label>
-								<label className="flex items-center gap-2">
+								<label className="flex items-start gap-2">
 									<input
 										type="checkbox"
+										className="mt-0.5"
 										checked={rules.financials.allowInvoiceDiscount}
 										onChange={(e) => setRules({ ...rules, financials: { ...rules.financials, allowInvoiceDiscount: e.target.checked } })}
 									/>
-									Allow invoice-level discount
+									<span>
+										Allow invoice-level discount
+										<span className="block text-[11px] font-normal text-slate-500">Allow an overall flat discount off the subtotal.</span>
+									</span>
 								</label>
-								<label className="flex items-center gap-2">
+								<label className="flex items-start gap-2">
 									<input
 										type="checkbox"
+										className="mt-0.5"
 										checked={rules.validation.requireCustomerEmail}
 										onChange={(e) => setRules({ ...rules, validation: { ...rules.validation, requireCustomerEmail: e.target.checked } })}
 									/>
-									Require customer email
+									<span>
+										Require customer email
+										<span className="block text-[11px] font-normal text-slate-500">Block invoice creation if selected customer has no email.</span>
+									</span>
 								</label>
-								<label className="flex items-center gap-2">
+								<label className="flex items-start gap-2">
 									<input
 										type="checkbox"
+										className="mt-0.5"
 										checked={rules.validation.requireCustomerAddress}
 										onChange={(e) =>
 											setRules({
@@ -797,13 +890,21 @@ export const TemplateBuilderPage: React.FC = () => {
 											})
 										}
 									/>
-									Require customer address
+									<span>
+										Require customer address
+										<span className="block text-[11px] font-normal text-slate-500">Block invoice creation if selected customer has no address.</span>
+									</span>
 								</label>
 							</div>
 
 							<div className="border-t border-[#EEF6FF] pt-3 space-y-2.5">
 								<div className="flex items-center justify-between">
-									<h3 className="text-xs font-bold uppercase text-[#172554]">Custom Invoice Fields</h3>
+									<div>
+										<h3 className="text-xs font-bold uppercase text-[#172554]">Custom Invoice Fields</h3>
+										<p className="text-[11px] text-slate-500">
+											Extra inputs shown when creating an invoice (e.g. PO Number, Project Code). Reference on canvas as {"{{custom.key}}"}.
+										</p>
+									</div>
 									<Button type="button" variant="secondary" size="sm" onClick={addCustomField}>
 										<Plus className="h-3.5 w-3.5" /> Add Field
 									</Button>

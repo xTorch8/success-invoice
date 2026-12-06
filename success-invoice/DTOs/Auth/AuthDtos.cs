@@ -35,7 +35,8 @@ public sealed record UpdateProfileRequest(
     string? CompanyAddress = null,
     string? CompanyPhone = null,
     string? CompanyEmail = null,
-    string? CompanyTaxId = null);
+    string? CompanyTaxId = null,
+    string? DefaultCurrency = null);
 
 public sealed record QuotaUsageDto(
     string PlanCode,
@@ -55,6 +56,7 @@ public sealed record UserProfileDto(
     string? CompanyEmail,
     string? CompanyTaxId,
     string? CompanyLogoUrl,
+    string DefaultCurrency,
     string Email,
     bool EmailConfirmed,
     bool IsActive,

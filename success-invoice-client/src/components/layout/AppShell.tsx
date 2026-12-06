@@ -33,7 +33,7 @@ export const AppShell: React.FC = () => {
 					</div>
 					<div>
 						<p className="text-base font-extrabold tracking-tight text-[#172554] leading-tight">Success Invoice</p>
-						<p className="text-[11px] font-medium text-[#3B82F6]">v1.0.0 SaaS</p>
+						<p className="text-[11px] font-medium text-[#3B82F6]">v1.0.0</p>
 					</div>
 				</div>
 				<button

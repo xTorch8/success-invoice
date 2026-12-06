@@ -16,7 +16,10 @@ public sealed class InvoiceTemplateRequestValidator : AbstractValidator<InvoiceT
         RuleFor(x => x.Rules).NotNull();
         RuleFor(x => x.Rules.Numbering).NotNull();
         RuleFor(x => x.Rules.Financials).NotNull();
-        RuleFor(x => x.Rules.Financials.Currency).NotEmpty().MaximumLength(10);
+        RuleFor(x => x.Rules.Financials.Currency)
+            .NotEmpty()
+            .Matches("^[A-Za-z]{3}$")
+            .WithMessage("Currency must be a valid 3-letter ISO 4217 code (e.g., USD, IDR, EUR).");
         RuleFor(x => x.Rules.Financials.DefaultTaxRate).InclusiveBetween(0m, 100m);
         RuleFor(x => x.Rules.Financials.DefaultDueDays).InclusiveBetween(0, 365);
     }
@@ -28,6 +31,10 @@ public sealed class InvoiceRequestValidator : AbstractValidator<InvoiceRequest>
     {
         RuleFor(x => x.TemplateId).NotEmpty();
         RuleFor(x => x.CustomerId).NotEmpty();
+        RuleFor(x => x.Currency)
+            .Matches("^[A-Za-z]{3}$")
+            .WithMessage("Invoice currency must be a valid 3-letter ISO 4217 code (e.g., USD, IDR, EUR).")
+            .When(x => !string.IsNullOrWhiteSpace(x.Currency));
         RuleFor(x => x.DiscountAmount).GreaterThanOrEqualTo(0m);
         RuleFor(x => x.Notes).MaximumLength(2000).When(x => !string.IsNullOrWhiteSpace(x.Notes));
         RuleFor(x => x.Terms).MaximumLength(2000).When(x => !string.IsNullOrWhiteSpace(x.Terms));
@@ -40,7 +47,7 @@ public sealed class InvoiceRequestValidator : AbstractValidator<InvoiceRequest>
             item.RuleFor(i => i.UnitOfMeasurement).NotEmpty().MaximumLength(50);
             item.RuleFor(i => i.Quantity).GreaterThan(0m);
             item.RuleFor(i => i.UnitPrice).GreaterThanOrEqualTo(0m);
-            item.RuleFor(i => i.DiscountAmount).GreaterThanOrEqualTo(0m);
+            item.RuleFor(i => i.DiscountAmount).InclusiveBetween(0m, 100m);
             item.RuleFor(i => i.TaxRate).InclusiveBetween(0m, 100m);
         });
     }

@@ -24,7 +24,10 @@ public sealed record InvoiceItemRequest(
     decimal Quantity,
     decimal UnitPrice,
     decimal DiscountAmount,
-    decimal TaxRate);
+    decimal TaxRate,
+    string? SourceCurrency = null,
+    decimal? SourceUnitPrice = null,
+    decimal? ExchangeRateApplied = null);
 
 public sealed record InvoiceRequest(
     Guid TemplateId,
@@ -36,7 +39,8 @@ public sealed record InvoiceRequest(
     string? Notes,
     string? Terms,
     Dictionary<string, string>? CustomFields,
-    IReadOnlyList<InvoiceItemRequest> Items);
+    IReadOnlyList<InvoiceItemRequest> Items,
+    string? Currency = null);
 
 public sealed record UpdateInvoiceStatusRequest(
     InvoiceStatus Status,
@@ -56,7 +60,10 @@ public sealed record InvoiceItemDto(
     decimal? ProductionCostSnapshot,
     decimal DiscountAmount,
     decimal TaxRate,
-    decimal LineTotal);
+    decimal LineTotal,
+    string? SourceCurrency = null,
+    decimal? SourceUnitPrice = null,
+    decimal? ExchangeRateApplied = null);
 
 public sealed record InvoiceSummaryDto(
     Guid Id,
@@ -70,6 +77,7 @@ public sealed record InvoiceSummaryDto(
     DateOnly IssueDate,
     DateOnly DueDate,
     string Currency,
+    DateTime? ExchangeRateTimestampUtc,
     decimal Subtotal,
     decimal DiscountAmount,
     decimal TaxAmount,
@@ -90,6 +98,7 @@ public sealed record InvoiceDetailDto(
     DateOnly IssueDate,
     DateOnly DueDate,
     string Currency,
+    DateTime? ExchangeRateTimestampUtc,
     decimal Subtotal,
     decimal DiscountAmount,
     decimal TaxAmount,

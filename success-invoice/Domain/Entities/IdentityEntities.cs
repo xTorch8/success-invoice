@@ -23,6 +23,7 @@ public sealed class ApplicationUser : IdentityUser<Guid>, IAuditableEntity
     public string? CompanyEmail { get; set; }
     public string? CompanyTaxId { get; set; }
     public string? CompanyLogoBlobPath { get; set; }
+    public string DefaultCurrency { get; set; } = "USD";
     public DateTime? LastLoginAt { get; set; }
 
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;

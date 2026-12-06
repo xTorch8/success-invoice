@@ -327,6 +327,10 @@ public sealed class AuthService(
         user.CompanyPhone = string.IsNullOrWhiteSpace(request.CompanyPhone) ? null : request.CompanyPhone.Trim();
         user.CompanyEmail = string.IsNullOrWhiteSpace(request.CompanyEmail) ? null : request.CompanyEmail.Trim();
         user.CompanyTaxId = string.IsNullOrWhiteSpace(request.CompanyTaxId) ? null : request.CompanyTaxId.Trim();
+        if (!string.IsNullOrWhiteSpace(request.DefaultCurrency))
+        {
+            user.DefaultCurrency = Domain.Constants.CurrencyCatalog.Normalize(request.DefaultCurrency);
+        }
         user.UpdatedAt = DateTime.UtcNow;
         user.UpdatedBy = userId;
 
@@ -493,6 +497,7 @@ public sealed class AuthService(
             user.CompanyEmail,
             user.CompanyTaxId,
             companyLogoUrl,
+            Domain.Constants.CurrencyCatalog.Normalize(user.DefaultCurrency),
             user.Email ?? string.Empty,
             user.EmailConfirmed,
             user.IsActive,
