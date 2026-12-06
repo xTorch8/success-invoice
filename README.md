@@ -1,111 +1,118 @@
-# Success Invoice: A Multi-Tenant SaaS Platform for Customizable Invoice Design, Governance, and Lifecycle Management
+# Success Invoice: A Multi-Tenant Web Platform for Precision Invoice Design, Multi-Currency Billing, and Financial Governance
 
 ---
 
-Success Invoice | v1.0.0 | Production-Oriented SaaS Architecture
+Evan Santosa | 2026 | Portfolio Project
 
 ### I. Executive Summary
 
-Small and mid-sized businesses, freelancers, and finance operations teams routinely struggle with fragmented invoicing workflows. Organizations often juggle rigid spreadsheet templates, disconnected customer and product lists, inconsistent invoice numbering schemes, and non-standard paper formats (ranging from A4 corporate billing sheets to A5 service bills and 80 mm thermal receipts). Manual reconciliation across these disconnected tools introduces numbering collisions, calculation errors, inconsistent tax enforcement, and weak audit traceability.
+Managing invoices sounds simple until a business grows beyond a handful of clients. Freelancers, small businesses, and finance teams often end up juggling fragile spreadsheets, disconnected customer and product lists, inconsistent invoice numbers, mixed currencies, and different paper formats—from standard A4 billing sheets to 58 mm thermal receipts. Over time, that manual patchwork leads to numbering mistakes, calculation errors, currency mismatches, and poor auditability.
 
-**Success Invoice** addresses these operational challenges through a production-ready, multi-tenant Software-as-a-Service (SaaS) platform engineered on **ASP.NET Core (.NET 10)**, **Microsoft SQL Server**, **Microsoft Azure Blob Storage**, and **React with TypeScript and Tailwind CSS**. The architecture strictly enforces separation of concerns through a **Controller–Service–Repository** backend design paired with a **Freeform 2D Millimeter-Accurate Template Studio** on the frontend.
+**Success Invoice** solves this by bringing **visual design freedom** and **strict financial reliability** together in one multi-tenant web platform. Built with **ASP.NET Core (.NET 10)**, **Microsoft SQL Server (EF Core 10)**, **Azure Blob Storage**, **QuestPDF**, and **React 19 with TypeScript and Tailwind CSS v4**, it lets users design custom invoice layouts down to the millimeter while keeping every calculation, exchange rate, and historical record locked and verified on the server.
 
-Every tenant's data is strictly isolated at the database query layer using EF Core Global Query Filters, while universal audit columns (`created_at`, `created_by`, `updated_at`, `updated_by`, `is_active`) are automatically populated on every entity via an EF Core `SaveChangesInterceptor`. Version 1.0.0 establishes a subscription-ready quota engine limiting each user to **2 Master Invoice Templates** out of the box—enabling seamless introduction of tiered paid plans and monthly invoice caps in v2.0.0 without schema refactoring.
+Under the hood, the platform is built with production discipline: automatic tenant isolation at the database layer, tamper-resistant audit trails, a resilient 18-currency exchange-rate engine, customizable invoice numbering rules, a role-protected Admin Console, and **42 automated tests** across backend and frontend.
 
 ### II. Business Context
 
-Modern invoicing platforms must balance two competing imperatives: **visual flexibility** for brand identity and paper sizing, and **transactional determinism** for financial accuracy and compliance. Businesses frequently require bespoke invoice layouts (positioning customer billing blocks, logos, signatures, and custom fields at exact coordinates on A4, A5, A6, Letter, or thermal stationery) alongside strict user-authored numbering conventions (such as `INV/{YYYY}/{MM}/{CUST_CODE}-{SEQ:4}` with monthly resets).
+Invoicing tools usually force an awkward compromise. Design-focused tools let you make invoices look great, but they rarely enforce strict accounting rules, custom numbering sequences, or reliable multi-currency tracking. Accounting-focused tools get the numbers right, but lock you into rigid A4 or Letter templates that do not fit every brand or receipt printer.
 
-At the same time, historical invoices must remain immutable financial records. Updating a customer's address, changing a product's base price, or editing a template layout must never retroactively alter previously generated invoices. Success Invoice solves this by combining a flexible JSON-backed template schema with **server-side deterministic financial calculation** and **immutable entity snapshotting**.
+On top of that, an invoice is a legal and financial record—once issued, it should never silently change. Updating a customer's address, raising a product's price, editing a template layout, or seeing exchange rates shift the next day must never alter past invoices. Success Invoice is built around this exact principle: flexible templates on the surface, immutable and server-verified data underneath.
 
 ### III. Problem Statement
 
-Conventional invoicing tools suffer from four core limitations:
+Everyday invoicing workflows commonly break down in four places:
 
-- **Layout Rigidity** — Most SaaS invoicing tools lock users into fixed A4/Letter templates where blocks such as customer information or totals cannot be freely repositioned or sized for compact paper formats.
-- **Numbering & Rule Inconsistency** — Teams are forced into vendor-dictated numbering prefixes rather than defining their own token patterns, reset frequencies, and required custom fields.
-- **Data Isolation & Audit Gaps** — Multi-user applications without enforced tenant scoping and automatic audit metadata risk cross-tenant leakage and lack administrative accountability.
-- **Fragile Financial State** — Client-side arithmetic and mutable live references to master data can silently distort past invoices whenever product prices or customer details change.
+- **Rigid Layouts** — Most invoicing tools trap users in fixed A4 or Letter layouts, making it difficult to freely place logos, billing blocks, custom fields, or design for A5, A6, or thermal receipt paper.
+- **Inconsistent Numbering** — Businesses are often stuck with rigid numbering formats instead of defining their own patterns (like `INV/2026/05/ACME-0001`), reset schedules, and required custom fields.
+- **Multi-Currency Headaches** — Billing international clients or combining products priced in different currencies usually means manual math, inconsistent rounding, and messy revenue dashboards.
+- **Weak Isolation & Fragile Records** — Without strict per-user data boundaries, audit trails, and frozen invoice snapshots, multi-user systems risk data leaks and accidental changes to historical bills.
+
+Success Invoice tackles all four issues by enforcing tenant separation and audit tracking at the database level, running all financial and FX math on the server, and rendering 1:1 millimeter-accurate PDFs directly from frozen invoice snapshots.
 
 ### IV. Project Objectives
 
-The platform is engineered to:
+This project was built to:
 
-1. Deliver secure authentication using **ASP.NET Core Identity** with mandatory email confirmation, password reset, selectable job profiles, JWT access tokens, and rotated `HttpOnly` refresh cookies.
-2. Provide tenant-isolated CRUD management for **Master Customers**, **Master Products** (including dynamic `OtherInformation` key-value attributes), **Master Invoice Templates**, and **Invoices**.
-3. Empower users with a **Freeform 2D Drag-and-Drop Template Studio** supporting flexible paper sizes (A4, A5, A6, Letter, Half-Letter, Thermal 80 mm / 58 mm, and custom W×H mm) and user-authored invoice numbering rules.
-4. Enforce template rules deterministically on the server during invoice creation/updates and render matching PDFs via **QuestPDF** cached in **Azure Blob Storage** (with a mirrored local development storage provider).
-5. Enforce a **2-template quota in v1.0.0** backed by an extensible `SubscriptionPlans` / `UserSubscriptions` model ready for v2.0.0 monetization.
-6. Provide actionable **User Dashboard** analytics (revenue, outstanding, overdue, estimated gross profit) and a role-protected **Admin Dashboard** (monitoring, user activation/deactivation, quota overrides, and audit trail).
-7. Standardize all tables with search, filters, ascending/descending sorting across every column, and selectable pagination (`10`, `25`, `50`, `100` — default `10`).
+1. Provide secure account management with **ASP.NET Core Identity**, email confirmation, lockout protection, JWT access tokens, rotated `HttpOnly` refresh cookies, and instant account deactivation.
+2. Give each user an isolated workspace to manage **Customers**, **Products** (with custom key-value attributes), **Company Profile Settings**, **Invoice Templates**, and **Invoices**.
+3. Offer a **Freeform 2D Template Studio** where users can drag, resize, rotate, and style elements on A4, A5, A6, Letter, Half-Letter, 80 mm / 58 mm thermal, or custom-sized paper—complete with custom invoice numbering rules.
+4. Handle **18 currencies** cleanly—including zero-decimal currencies like IDR, JPY, VND, and KRW—using live exchange rates with automatic fallback and real-time dashboard conversion.
+5. Keep all financial math on the server and export matching PDFs via **QuestPDF**, cached in private **Azure Blob Storage** containers.
+6. Include a **quota-ready plan system** (defaulting to 2 templates per user in v1.0.0) and a role-protected **Admin Console** for user management, quota overrides, health monitoring, and audit logs.
+7. Maintain reliability through **42 automated tests** across backend and frontend, structured logging, OpenTelemetry tracing, and health checks.
 
 ### V. Requirements
 
 #### A. Functional Requirements
 
-| ID    | Requirement               | Description                                                                                                                                                                                   |
-| ----- | ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| FR-01 | Authentication & Identity | Register (Full Name, selectable Job dropdown, Company, Email, Password, Confirm Password), Login, Email Confirmation, Resend Confirmation, Forgot/Reset Password via ASP.NET Core Identity.   |
-| FR-02 | User Dashboard            | Displays KPI cards (paid revenue, outstanding, overdue, gross profit estimate, quota usage), monthly revenue trends, and top customers/products.                                              |
-| FR-03 | Master Customer           | Tenant-isolated CRUD with Customer ID, Full Name, Email, Phone, Address, Tax ID, and dynamic `OtherInformation` key-value pairs.                                                              |
-| FR-04 | Master Product            | Tenant-isolated CRUD with Product ID, Name, Description, Unit of Measurement, Production Cost, Base Price, Tax Rate, Currency, and dynamic `OtherInformation`.                                |
-| FR-05 | Master Invoice Template   | Drag-and-drop 2D canvas with arbitrary element placement, custom paper sizes (A4/A5/A6/Letter/Thermal/Custom mm), logo upload, user-defined numbering rules, and v1.0.0 max-2 template quota. |
-| FR-06 | Invoices                  | Template-rule-validated CRUD with auto-generated numbers, server-side calculations, immutable snapshots, status lifecycle (`Draft`, `Sent`, `Paid`, `Overdue`, `Cancelled`), and PDF export.  |
-| FR-07 | Admin Dashboard           | Role-restricted platform overview, user directory, instant user activation/deactivation, per-user quota overrides, system health probes, and audit log viewer.                                |
-| FR-08 | Universal Table Controls  | All data tables provide debounced search, contextual filters, per-column ascending/descending sorting, and pagination (`10`, `25`, `50`, `100`; default `10`).                                |
+| ID    | Requirement               | Description                                                                                                                                                                    |
+| ----- | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| FR-01 | Authentication & Identity | Sign up (with selectable job role and company info), sign in, email confirmation, resend confirmation, and forgot/reset password via ASP.NET Core Identity.                    |
+| FR-02 | Company Profile           | Save company name, address, phone, email, tax ID, logo, and default currency so they automatically populate across templates and PDFs.                                         |
+| FR-03 | User Dashboard            | Track total billed, paid revenue, outstanding, overdue, estimated gross profit, template quota, monthly trends, and top customers/products—converted to any chosen currency.   |
+| FR-04 | Master Customers          | Manage per-user customer records with code, contact details, tax ID, and flexible custom key-value fields.                                                                     |
+| FR-05 | Master Products           | Manage per-user products with code, unit of measurement, production cost, base price, default tax rate, currency, and custom key-value fields.                                 |
+| FR-06 | 2D Template Studio        | Design custom invoice layouts on a millimeter-accurate 2D canvas with flexible paper sizes, 12 vector shapes, logo/image uploads, custom numbering rules, and template quotas. |
+| FR-07 | Multi-Currency & FX       | Support 18 currencies with live exchange rates, on-demand conversion, cross-currency invoice line items, and saved per-line FX snapshots.                                      |
+| FR-08 | Invoices & PDF Export     | Create and manage invoices (`Draft`, `Sent`, `Paid`, `Overdue`, `Cancelled`) with auto-numbering, server-side totals, frozen snapshots, and downloadable QuestPDF files.       |
+| FR-09 | Admin Console             | Role-restricted admin area for platform metrics, user activation/deactivation, per-user quota overrides, live health status, and searchable audit logs.                        |
+| FR-10 | Consistent Tables         | Every data table supports debounced search, filters, ascending/descending sorting on every column, and pagination (`10`, `25`, `50`, `100`; default `10`).                     |
 
 #### B. Non-Functional Requirements
 
-| Category      | Requirement                                                                                                                                                                                                                                |
-| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Security      | Strong Identity password & lockout policies, short-lived JWT + rotated `HttpOnly` refresh cookies, instant active-user revocation middleware, sliding-window rate limiting, magic-byte file upload validation, and zero hardcoded secrets. |
-| Multi-Tenancy | Strict row-level isolation enforced automatically via EF Core Global Query Filters on `UserId` and `IsActive`.                                                                                                                             |
-| Traceability  | Universal audit columns (`created_at`, `created_by`, `updated_at`, `updated_by`, `is_active`) on every table plus structured Serilog logs, Correlation IDs, OpenTelemetry instrumentation, and persistent `AuditLogs`.                     |
-| Extensibility | Clean Controller–Service–Repository layering, pluggable `IBlobStorageService` (`Local` / `AzureBlob`) and `IEmailService` (`DevConsole` / `Smtp`), and v2.0.0-ready subscription tables.                                                   |
-| Usability     | Consistent Baby Blue design system (`#EEF6FF`–`#172554`) with AAA typography contrast, responsive mobile drawer navigation, and clear loading, empty, error, and success states.                                                           |
+| Category           | Requirement                                                                                                                                                                        |
+| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Security           | Strong password/lockout rules, short-lived JWT + rotated `HttpOnly` refresh cookies, instant deactivation middleware, rate limiting, magic-byte file checks, no hardcoded secrets. |
+| Multi-Tenancy      | Automatic row-level isolation enforced by EF Core Global Query Filters on `UserId` and `IsActive`, backed by filtered unique indexes (`WHERE IsActive = 1`).                       |
+| Financial Accuracy | All financial math runs on the server with currency-aware rounding (`AwayFromZero`), optimistic concurrency (`RowVersion`), and immutable JSON snapshots on invoices.              |
+| Resilience         | SQL Server retry-on-failure and a 3-tier FX fallback chain so temporary network or third-party API outages never interrupt invoicing.                                              |
+| Traceability       | Automatic audit columns on every table plus structured Serilog logs, Correlation IDs, OpenTelemetry instrumentation, and persistent `AuditLogs`.                                   |
+| Maintainability    | Clean Controller–Service–Repository layering with swappable storage (`Local` / `AzureBlob`) and email (`DevConsole` / `Smtp`) providers.                                           |
+| Usability          | Clean Baby Blue visual system (`#EEF6FF`–`#172554`) with high-contrast typography, responsive mobile navigation, and clear loading, empty, and error states.                       |
+| Testability        | Automated unit and component test suites covering core backend engines, multi-tenancy, PDF rendering, FX math, and frontend workflows.                                             |
 
 ### VI. System Design
 
 ```mermaid
 flowchart TB
     subgraph Client["Frontend SPA (SuccessInvoice.Client.esproj)"]
-        SPA["React 19 + TypeScript + Vite + Tailwind CSS<br/>Baby Blue Theme • Freeform 2D Canvas • Recharts"]
+        SPA["React 19 + TypeScript 5.8 + Vite 6 + Tailwind CSS v4<br/>Baby Blue Theme • 1:1 Millimeter 2D Studio • Recharts • Multi-Currency UI"]
     end
 
-    subgraph Edge["Ingress & Security Pipeline"]
-        MW["HTTPS • CORS • Security Headers • Correlation ID<br/>Rate Limiting • GlobalExceptionHandler • JWT & ActiveUser Check"]
+    subgraph Edge["Ingress, Security & Observability Pipeline"]
+        MW["ForwardedHeaders • CorrelationId • SecurityHeaders • Serilog<br/>CORS • GlobalExceptionHandler • Rate Limiting (15/min Auth, 180/min Global)<br/>JWT Bearer + ActiveUserMiddleware • OpenTelemetry • /health/live & /health/ready"]
     end
 
     subgraph Backend["ASP.NET Core (.NET 10) Web API (SuccessInvoice.csproj)"]
-        CTRL["Controllers (/api/v1/*)<br/>Unified Envelope: is_success, status_code, payload, error, message"]
-        SVC["Services Layer<br/>Auth • Quota • NumberingRuleEngine • Customer • Product<br/>Template • Invoice • PdfGenerator • Dashboard • Admin"]
-        REPO["Repositories & Infrastructure<br/>EF Core 10 + AuditingInterceptor + Tenant Filters<br/>IBlobStorageService • IEmailService • AuditLogService"]
+        CTRL["Versioned Controllers (/api/v1/*)<br/>Auth • Currencies • Customers • Products • Templates • Invoices • Dashboard • Admin<br/>Unified Envelope: { is_success, status_code, payload, error, message }"]
+        SVC["Services Layer<br/>Auth & Token Rotation • Quota • NumberingRuleEngine • ExchangeRateService (3-Tier FX)<br/>Customer • Product • Template • Invoice • PdfGenerator (QuestPDF) • Dashboard • Admin"]
+        REPO["Repositories & Infrastructure<br/>EF Core 10 + AuditingSaveChangesInterceptor + Global Tenant Filters<br/>FluentValidation • IBlobStorageService • IEmailService • AuditLogService"]
         CTRL --> SVC --> REPO
     end
 
-    subgraph Cloud["Persistence & Azure Services"]
-        SQL[("Microsoft SQL Server<br/>(Local SQL / Azure SQL)")]
+    subgraph External["Persistence & Cloud Integrations"]
+        SQL[("Microsoft SQL Server<br/>(LocalDB / Azure SQL)")]
         BLOB[("Azure Blob Storage / Local Mirror<br/>template-assets & invoice-pdfs")]
-        SMTP["SMTP / DevConsole Email"]
-        OBS["Serilog • OpenTelemetry • /health"]
+        FX["Live FX Provider API<br/>(Cached + 3-Tier Fallback)"]
+        SMTP["SMTP (MailKit) / DevConsole Email"]
     end
 
     SPA -->|HTTPS REST + HttpOnly Cookie| MW --> CTRL
     REPO --> SQL
     REPO --> BLOB
+    SVC --> FX
     SVC --> SMTP
-    MW -.-> OBS
 ```
 
 Detailed technical documentation is maintained in:
 
-- [Architecture & Azure Deployment Guide](docs/architecture.md)
-- [REST API Reference](docs/api-reference.md)
+- [System Architecture & Azure Deployment Guide](docs/architecture.md)
+- [REST API Reference (`/api/v1`)](docs/api-reference.md)
 - [Business Rules & Template Engine Specification](docs/business-rules.md)
 
 ### VII. Data Architecture
 
-Every entity table implements universal audit columns (`created_at`, `created_by`, `updated_at`, `updated_by`, `is_active`), populated automatically by `AuditingSaveChangesInterceptor`.
+Every entity table implements universal audit columns (`created_at`, `created_by`, `updated_at`, `updated_by`, `is_active`), populated automatically by `AuditingSaveChangesInterceptor` while protecting `created_at` and `created_by` from accidental mutation on updates.
 
 ```mermaid
 erDiagram
@@ -115,6 +122,12 @@ erDiagram
         NVARCHAR full_name
         NVARCHAR job_title
         NVARCHAR company_name
+        NVARCHAR company_address
+        NVARCHAR company_phone
+        NVARCHAR company_email
+        NVARCHAR company_tax_id
+        NVARCHAR company_logo_blob_path
+        NVARCHAR default_currency
         BIT email_confirmed
         DATETIME2 last_login_at
         BIT is_active
@@ -130,6 +143,8 @@ erDiagram
         NVARCHAR token_hash UK
         DATETIME2 expires_at
         DATETIME2 revoked_at
+        NVARCHAR replaced_by_token_hash
+        NVARCHAR created_by_ip
         BIT is_active
         DATETIME2 created_at
         UNIQUEIDENTIFIER created_by
@@ -160,6 +175,7 @@ erDiagram
         INT template_limit_override
         INT monthly_invoice_limit_override
         DATETIME2 starts_at
+        DATETIME2 ends_at
         BIT is_active
         DATETIME2 created_at
         UNIQUEIDENTIFIER created_by
@@ -211,11 +227,13 @@ erDiagram
         DECIMAL page_width_mm
         DECIMAL page_height_mm
         NVARCHAR orientation
+        NVARCHAR margins_json
         NVARCHAR logo_blob_path
         NVARCHAR layout_schema_json
         NVARCHAR rules_json
         INT next_sequence_number
         NVARCHAR last_sequence_reset_key
+        ROWVERSION row_version
         BIT is_active
         DATETIME2 created_at
         UNIQUEIDENTIFIER created_by
@@ -233,15 +251,18 @@ erDiagram
         DATE issue_date
         DATE due_date
         NVARCHAR currency
+        DATETIME2 exchange_rate_timestamp_utc
         DECIMAL subtotal
         DECIMAL discount_amount
         DECIMAL tax_amount
         DECIMAL total_amount
         DECIMAL paid_amount
+        DATETIME2 paid_at
         NVARCHAR custom_fields_json
         NVARCHAR customer_snapshot_json
         NVARCHAR template_snapshot_json
         NVARCHAR pdf_blob_path
+        INT pdf_revision
         BIT is_active
         DATETIME2 created_at
         UNIQUEIDENTIFIER created_by
@@ -259,6 +280,9 @@ erDiagram
         NVARCHAR unit_of_measurement_snapshot
         DECIMAL quantity
         DECIMAL unit_price
+        NVARCHAR source_currency
+        DECIMAL source_unit_price
+        DECIMAL exchange_rate_applied
         DECIMAL production_cost_snapshot
         DECIMAL discount_amount
         DECIMAL tax_rate
@@ -301,100 +325,71 @@ erDiagram
     ASP_NET_USERS ||--o{ AUDIT_LOGS : triggers
 ```
 
+Core EF Core configuration and seeding files:
+
+- [`ApplicationDbContext.cs`](success-invoice/Infrastructure/Data/ApplicationDbContext.cs) — Schema configuration, filtered unique indexes, and Global Query Filters
+- [`AuditingSaveChangesInterceptor.cs`](success-invoice/Infrastructure/Data/AuditingSaveChangesInterceptor.cs) — Automatic audit metadata stamping and creation-field immutability
+- [`DbSeeder.cs`](success-invoice/Infrastructure/Data/DbSeeder.cs) — Startup role and baseline subscription plan seeding
+
 ### VIII. Implementation
 
-#### A. Unified Solution Structure
+#### A. Persistence, Multi-Tenancy, and Storage
 
-Backend, Frontend, and Automated Tests reside inside one Visual Studio solution ([`success-invoice.slnx`](success-invoice.slnx)):
+- **SQL Server & EF Core 10**: Configured with retry-on-failure resilience, filtered unique indexes (`WHERE [IsActive] = 1`) for soft-delete code reuse, optimistic concurrency (`RowVersion`) on `InvoiceTemplates` to guard sequence increments, and centralized Global Query Filters (`x => x.IsActive && (!CurrentUserId.HasValue || x.UserId == CurrentUserId.Value)`) to enforce tenant isolation across every query.
+- **Private Blob Storage Abstraction**: `IBlobStorageService` stores assets and revisioned PDFs in private containers (`PublicAccessType.None`) under `users/{userId}/templates/...` and `users/{userId}/invoices/{yyyy}/{MM}/{invoiceId}_v{revision}.pdf`. Switching `StorageSettings:Provider` between `"Local"` (filesystem mirror) and `"AzureBlob"` (Managed Identity or Key Vault) requires zero code changes.
 
-- `success-invoice/` — ASP.NET Core (.NET 10) Web API (`SuccessInvoice.csproj`)
-- `success-invoice-client/` — React + TypeScript + Vite SPA (`SuccessInvoice.Client.esproj`)
-- `success-invoice-tests/` — Backend xUnit test suite (`SuccessInvoice.Tests.csproj`)
+#### B. Backend API, Domain Engines, and Production Hardening
 
-#### B. Database & Azure Blob Storage
+Built on **ASP.NET Core (.NET 10)** inside a unified solution ([`success-invoice.slnx`](success-invoice.slnx)) using a strict **Controller → Service → Repository** architecture with FluentValidation, server-side sort allowlists, and a uniform API envelope (`{ is_success, status_code, payload, error, message }`):
 
-- **Microsoft SQL Server**: Accessed via Entity Framework Core 10 with retry-on-failure resilience, filtered unique indexes (`WHERE IsActive = 1`), optimistic concurrency (`RowVersion` on templates), and automatic audit tracking.
-- **Azure Blob Storage (`IBlobStorageService`)**:
-  - `template-assets` (private container): `users/{userId}/templates/{templateId}/logos/{assetId}.{ext}` and `.../images/{assetId}.{ext}`
-  - `invoice-pdfs` (private container): `users/{userId}/invoices/{yyyy}/{MM}/{invoiceId}_v{revision}.pdf`
-  - **Seamless Dev/Prod Parity**: Set `StorageSettings:Provider` to `"Local"` in Development (writes to `.local-storage/` with the exact same virtual folder layout) and switch to `"AzureBlob"` in Azure with zero code changes.
+- **3-Tier Resilient FX Engine**: [`CurrencyCatalog`](success-invoice/Domain/Constants/CurrencyCatalog.cs) and [`ExchangeRateService`](success-invoice/Services/Implementations/ExchangeRateService.cs) support 18 ISO currencies (including zero-decimal IDR, JPY, VND, KRW with `MidpointRounding.AwayFromZero`). Live FX rates are cached in `IMemoryCache`, degrade to a thread-safe last-known-good snapshot on upstream errors, and fall back to baseline rates on cold-start outages. Invoices persist per-line `SourceCurrency`, `SourceUnitPrice`, `ExchangeRateApplied`, and `ExchangeRateTimestampUtc`.
+- **Numbering, Billing & QuestPDF Engine**: [`NumberingRuleEngine`](success-invoice/Services/Implementations/NumberingRuleEngine.cs) evaluates compiled-regex tokens (`{YYYY}`, `{YY}`, `{MM}`, `{DD}`, `{CUST_CODE}`, `{SEQ:n}`, cryptographic `{RAND:n}`) with `Never` / `Yearly` / `Monthly` / `Daily` resets. [`InvoiceService`](success-invoice/Services/Implementations/InvoiceService.cs) computes all totals server-side and freezes customer/template/item snapshots. [`PdfGeneratorService`](success-invoice/Services/Implementations/PdfGeneratorService.cs) renders exact millimeter coordinates, 12 SVG vector shapes, gradients, logos, and custom fields to cached PDFs.
+- **Security & Observability**: Hardened in [`Program.cs`](success-invoice/Program.cs) and [`ServiceCollectionExtensions.cs`](success-invoice/Extensions/ServiceCollectionExtensions.cs) with ASP.NET Core Identity, short-lived JWT + SHA-256 rotated `HttpOnly` refresh cookies, `ActiveUserMiddleware` for immediate deactivation revocation, IP-partitioned rate limiting (`15 req/min` auth, `180 req/min` global), magic-byte upload checks, security headers, Correlation IDs, Serilog structured logging, OpenTelemetry tracing/metrics, and `/health/live` + `/health/ready` probes.
 
-#### C. Backend API (.NET 10)
+#### C. Frontend SPA and 2D Template Studio
 
-Structured cleanly around **Controller → Service → Repository**:
+Engineered with **React 19**, **TypeScript 5.8**, **Vite 6**, **Tailwind CSS v4**, **React Router v7**, and **Recharts**:
 
-- **Uniform API Envelope**: Every endpoint and error handler emits `{ is_success, status_code, payload, error, message }`.
-- **Customizable Numbering Engine**: `NumberingRuleEngine` validates and evaluates user-defined patterns (`{YYYY}`, `{YY}`, `{MM}`, `{DD}`, `{CUST_CODE}`, `{SEQ:n}`, `{RAND:n}`) with `Never` / `Yearly` / `Monthly` / `Daily` sequence resets.
-- **PDF Rendering**: `PdfGeneratorService` (QuestPDF) dynamically sizes pages to exact millimeter dimensions (`PageWidthMm × PageHeightMm`), supporting everything from A4 corporate layouts down to 58 mm thermal receipts.
-- **Observability & Security**: Serilog structured logging with Correlation IDs, OpenTelemetry tracing/metrics, `/health/live` & `/health/ready` endpoints, sliding-window rate limiting, strict CORS, and `ActiveUserMiddleware` for immediate account deactivation enforcement.
+- **1:1 Millimeter 2D Studio**: [`FreeformCanvas.tsx`](success-invoice-client/src/components/invoices/FreeformCanvas.tsx), [`StudioLeftPanel.tsx`](success-invoice-client/src/components/invoices/StudioLeftPanel.tsx), and [`StudioRightInspector.tsx`](success-invoice-client/src/components/invoices/StudioRightInspector.tsx) provide drag-and-drop placement, 8-way resizing, free rotation, snap-to-grid, magnetic alignment guides, rulers, zoom, lock/unlock, multi-select, z-index layering, undo/redo, 12 vector shapes, angled gradients, and live invoice preview.
+- **Standardized UI & Governance**: Shared [`DataTable.tsx`](success-invoice-client/src/components/ui/DataTable.tsx) (debounced search, filters, per-column sorting, `10/25/50/100` pagination), [`DynamicKeyValueEditor.tsx`](success-invoice-client/src/components/ui/DynamicKeyValueEditor.tsx), multi-currency analytics ([`DashboardPage.tsx`](success-invoice-client/src/pages/dashboard/DashboardPage.tsx)), company branding ([`SettingsPage.tsx`](success-invoice-client/src/pages/settings/SettingsPage.tsx)), and role-guarded administration ([`AdminDashboardPage.tsx`](success-invoice-client/src/pages/admin/AdminDashboardPage.tsx)).
 
-#### D. Frontend SPA (React + TypeScript + Tailwind CSS)
+#### D. Automated Quality Assurance
 
-- **Baby Blue Design System**: Built directly from the `#EEF6FF` (`50`) through `#172554` (`900`) Baby Blue scale with AAA contrast headings (`12.9:1`), responsive collapsible sidebar/drawer, and clean loading/empty/error states.
-- **Reusable `<DataTable />`**: Consistent across all data modules with debounced search, contextual filters, clickable ascending/descending sorting on every column, and `10 / 25 / 50 / 100` pagination.
-- **Freeform 2D Template Studio**: Interactive millimeter-grid canvas where users drag and resize any block (Customer Info, Logo, Invoice Meta, Line Items Table, Totals, Notes, Signature, Custom Text, Dynamic Tokens) freely across any paper size.
+Verified by **42 automated tests** across 12 focused suites:
 
-### IX. Local Setup & Verification
+- **Backend (22 xUnit tests)**: `AuditingAndPdfTests` (6), `NumberingRuleEngineTests` (5), `DynamicMultiCurrencyTests` (4), `InvoiceCalculationAndRulesTests` (3), `QuotaServiceTests` (2), `TenantIsolationAndSortingTests` (2).
+- **Frontend (20 Vitest + RTL tests)**: `CurrencyAndMultiCurrency` (6), `TemplateDefaultsAndCanvas` (6), `DataTable` (2), `DynamicKeyValueEditor` (2), `InvoicesStatusAndDashboard` (2), `RegisterPage` (2).
 
-#### Prerequisites
+### IX. Cost Analysis
 
-- `.NET 10 SDK`
-- `Node.js 20+` and `npm`
-- Local **Microsoft SQL Server** (LocalDB, SQL Server Express, or Developer Edition)
+#### A. Baseline Assumptions
 
-#### 1. Configure Secrets (No Hardcoded Credentials)
+To estimate what it would cost to host Success Invoice on **Microsoft Azure**, the numbers below model an early-stage deployment:
 
-```powershell
-cd success-invoice
-dotnet user-secrets set "ConnectionStrings:DefaultConnection" "Server=(localdb)\mssqllocaldb;Database=SuccessInvoiceDb;Trusted_Connection=True;MultipleActiveResultSets=true;TrustServerCertificate=True"
-dotnet user-secrets set "JwtSettings:SecretKey" "YOUR-STRONG-RANDOM-SECRET-KEY-AT-LEAST-32-CHARACTERS"
-# Optional: Seed an initial Admin account
-dotnet user-secrets set "SeedAdminSettings:Enabled" "true"
-dotnet user-secrets set "SeedAdminSettings:Email" "admin@yourdomain.com"
-dotnet user-secrets set "SeedAdminSettings:Password" "StrongAdminPass1!"
-```
+- **Active Users**: ~500 small businesses and freelancers.
+- **Monthly Invoices**: ~5,000 generated and cached PDF invoices per month (~100 KB each).
+- **Storage**: ~5 GB of hot blob storage for logos, template images, and cached PDFs.
+- **FX Rates**: Open exchange-rate endpoint cached in memory, keeping outbound API calls under ~50/day (\$0/month).
 
-#### 2. Apply Database Migrations & Run Backend / Frontend
+#### B. Infrastructure and Storage Cost Breakdown
 
-```powershell
-# Apply EF Core migrations manually to Local SQL Server
-dotnet ef database update --project success-invoice/SuccessInvoice.csproj
+| Azure Resource                         | Tier / Configuration                                          | Estimated Monthly Cost |
+| -------------------------------------- | ------------------------------------------------------------- | ---------------------- |
+| Azure App Service (Backend API)        | B1 Linux Plan (1 vCPU, 1.75 GB RAM) + Managed Identity        | ~\$13/month            |
+| Azure Static Web Apps (Frontend SPA)   | Free / Standard Tier                                          | \$0–\$9/month          |
+| Azure SQL Database                     | Basic / Serverless `GP_S_Gen5_1` (auto-pause)                 | \$5–\$25/month         |
+| Azure Blob Storage (Hot LRS)           | Private `template-assets` & `invoice-pdfs` containers (~5 GB) | < \$1/month            |
+| Azure Application Insights & Key Vault | Pay-as-you-go (< 5 GB logs/month)                             | \$0–\$5/month          |
+| **Total Infrastructure Footprint**     | **Production-oriented multi-tenant web platform**             | **~\$19–\$53/month**   |
 
-# Terminal 1 — Backend API (seeds roles & FREE plan after migrations are applied)
-dotnet run --project success-invoice/SuccessInvoice.csproj
+#### C. Practical Cost & Operational Efficiency
 
-# Terminal 2 — Frontend SPA (http://localhost:5173, proxies /api to backend)
-npm --prefix success-invoice-client install
-npm --prefix success-invoice-client run dev
-```
+- **Cached PDFs Save Compute**: Saving rendered PDFs by revision in Azure Blob Storage means repeat downloads never re-run PDF generation, keeping CPU usage low on an entry-level App Service plan.
+- **Zero-Cost Local Parity**: Local filesystem blob mirroring and console email logging let developers build and test the full workflow without paying for cloud resources during development.
+- **Fewer Billing Mistakes**: Automated numbering, server-side tax/discount math, and live currency conversion cut out repetitive spreadsheet work and prevent costly billing errors.
 
-_(In Development mode with `EmailSettings:Provider = "DevConsole"`, email confirmation and password reset links are logged cleanly to the backend console.)_
+### X. Conclusion
 
-#### 3. Run Automated Unit Tests
+Success Invoice shows that an invoicing platform does not have to choose between design freedom and reliable accounting. By pairing a millimeter-accurate 2D Template Studio in React and TypeScript with an ASP.NET Core (.NET 10) backend, QuestPDF rendering, a resilient 18-currency FX engine, strict tenant isolation, and immutable invoice snapshots, it handles real-world billing needs cleanly and predictably.
 
-```powershell
-# Backend xUnit tests (15 tests)
-dotnet test success-invoice-tests/SuccessInvoice.Tests.csproj
-
-# Frontend Vitest + React Testing Library tests (8 tests)
-npm --prefix success-invoice-client run test
-npm --prefix success-invoice-client run build
-npm --prefix success-invoice-client run lint
-```
-
-### X. Azure Cost Analysis (Estimated Baseline)
-
-For an early-stage production deployment serving ~500 active SMB users generating ~5,000 invoices/month:
-
-| Azure Resource                         | Tier / Configuration                        | Estimated Monthly Cost |
-| -------------------------------------- | ------------------------------------------- | ---------------------- |
-| Azure App Service (Backend API)        | B1 Linux Plan (1 vCPU, 1.75 GB RAM)         | ~\$13/month            |
-| Azure Static Web Apps (Frontend SPA)   | Free / Standard Tier                        | \$0–\$9/month          |
-| Azure SQL Database                     | Basic / Serverless GP_S_Gen5_1 (auto-pause) | \$5–\$25/month         |
-| Azure Blob Storage (Hot LRS)           | ~5 GB logos & cached PDFs                   | < \$1/month            |
-| Azure Application Insights & Key Vault | Pay-as-you-go (< 5 GB logs/month)           | \$0–\$5/month          |
-| **Total Infrastructure Footprint**     | **Production-ready multi-tenant SaaS**      | **~\$19–\$53/month**   |
-
-### XI. Conclusion
-
-Success Invoice delivers a complete, production-oriented SaaS foundation that balances high visual customizability with deterministic accounting integrity. By uniting ASP.NET Core (.NET 10), SQL Server, Azure Blob Storage, QuestPDF, and a Baby Blue React + TypeScript SPA inside a single maintainable solution—and backing it with automated unit tests across both tiers—the platform is ready for immediate local operation, Azure cloud deployment, and frictionless evolution into subscription-tiered v2.0.0 capabilities.
+Just as importantly, the project is engineered to be maintainable and ready to grow: clean layered boundaries, automatic audit trails, strong authentication and rate limiting, OpenTelemetry and Serilog observability, and 42 automated tests across the stack. With swappable storage/email providers and a quota-ready subscription schema already in place, future additions like tiered billing plans, payment gateway webhooks, or recurring invoices fit in naturally without rewriting the core architecture.
