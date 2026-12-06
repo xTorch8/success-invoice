@@ -4,6 +4,8 @@
 
 Evan Santosa | 2026 | Portfolio Project
 
+<video src="docs/Demo%20Video.mp4" controls width="100%"></video>
+
 ### I. Executive Summary
 
 Managing invoices sounds simple until a business grows beyond a handful of clients. Freelancers, small businesses, and finance teams often end up juggling fragile spreadsheets, disconnected customer and product lists, inconsistent invoice numbers, mixed currencies, and different paper formats—from standard A4 billing sheets to 58 mm thermal receipts. Over time, that manual patchwork leads to numbering mistakes, calculation errors, currency mismatches, and poor auditability.
@@ -73,36 +75,7 @@ This project was built to:
 
 ### VI. System Design
 
-```mermaid
-flowchart TB
-    subgraph Client["Frontend SPA (SuccessInvoice.Client.esproj)"]
-        SPA["React 19 + TypeScript 5.8 + Vite 6 + Tailwind CSS v4<br/>Baby Blue Theme • 1:1 Millimeter 2D Studio • Recharts • Multi-Currency UI"]
-    end
-
-    subgraph Edge["Ingress, Security & Observability Pipeline"]
-        MW["ForwardedHeaders • CorrelationId • SecurityHeaders • Serilog<br/>CORS • GlobalExceptionHandler • Rate Limiting (15/min Auth, 180/min Global)<br/>JWT Bearer + ActiveUserMiddleware • OpenTelemetry • /health/live & /health/ready"]
-    end
-
-    subgraph Backend["ASP.NET Core (.NET 10) Web API (SuccessInvoice.csproj)"]
-        CTRL["Versioned Controllers (/api/v1/*)<br/>Auth • Currencies • Customers • Products • Templates • Invoices • Dashboard • Admin<br/>Unified Envelope: { is_success, status_code, payload, error, message }"]
-        SVC["Services Layer<br/>Auth & Token Rotation • Quota • NumberingRuleEngine • ExchangeRateService (3-Tier FX)<br/>Customer • Product • Template • Invoice • PdfGenerator (QuestPDF) • Dashboard • Admin"]
-        REPO["Repositories & Infrastructure<br/>EF Core 10 + AuditingSaveChangesInterceptor + Global Tenant Filters<br/>FluentValidation • IBlobStorageService • IEmailService • AuditLogService"]
-        CTRL --> SVC --> REPO
-    end
-
-    subgraph External["Persistence & Cloud Integrations"]
-        SQL[("Microsoft SQL Server<br/>(LocalDB / Azure SQL)")]
-        BLOB[("Azure Blob Storage / Local Mirror<br/>template-assets & invoice-pdfs")]
-        FX["Live FX Provider API<br/>(Cached + 3-Tier Fallback)"]
-        SMTP["SMTP (MailKit) / DevConsole Email"]
-    end
-
-    SPA -->|HTTPS REST + HttpOnly Cookie| MW --> CTRL
-    REPO --> SQL
-    REPO --> BLOB
-    SVC --> FX
-    SVC --> SMTP
-```
+![System Design](docs/system-design.drawio.png)
 
 Detailed technical documentation is maintained in:
 
